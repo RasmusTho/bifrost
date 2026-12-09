@@ -121,7 +121,10 @@ struct MeetingHubClient: MeetingHubAPI {
             case .pause, .resume:
                 _ = try await request("POST", "\(base)/\(item.kind.rawValue)", json: ["device_id": deviceID])
             case .stop:
-                let data = try await request("POST", "\(base)/stop", json: ["device_id": deviceID])
+                // The last segment number lets the hub report audio lost just before stop as missing.
+                var body: [String: Any] = ["device_id": deviceID]
+                if let last = item.seq { body["last_seq"] = last }
+                let data = try await request("POST", "\(base)/stop", json: body)
                 let capture = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["capture"]
                     as? [String: Any]
                 if let finalization = capture?["finalization"], !(finalization is NSNull) { return .finalized }
@@ -138,7 +141,7 @@ struct MeetingHubClient: MeetingHubAPI {
         _ method: String,
         _ path: String,
         query: [String: String] = [:],
-        json: [String: String]? = nil,
+        json: [String: Any]? = nil,
         body: Data? = nil,
         contentType: String? = nil
     ) async throws -> Data {

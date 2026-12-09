@@ -290,18 +290,21 @@ final class MeetingListener: ObservableObject {
 
     /// Queues the stop for the open meeting and forgets it as open.
     private func closeMeeting() {
-        guard let id = meetingID ?? outbox.openMeeting else { return }
+        let current = meetingID
+        guard let id = current ?? outbox.openMeeting else { return }
         meetingID = nil
-        // Forget the meeting as open only once its stop is safely queued; otherwise the next
-        // launch closes it.
-        if enqueue(.stop, sessionID: id) { try? outbox.setOpenMeeting(nil) }
+        // The stop carries the last segment number of the meeting being captured here, so the hub
+        // reports audio lost before it as missing. Forget the meeting as open only once its stop is
+        // safely queued; otherwise the next launch closes it.
+        let lastSeq = id == current && nextSeq > 1 ? nextSeq - 1 : nil
+        if enqueue(.stop, sessionID: id, seq: lastSeq) { try? outbox.setOpenMeeting(nil) }
     }
 
     @discardableResult
-    private func enqueue(_ kind: MeetingOutboxItem.Kind, sessionID: String) -> Bool {
+    private func enqueue(_ kind: MeetingOutboxItem.Kind, sessionID: String, seq: Int? = nil) -> Bool {
         defer { pendingItems = outbox.count }
         do {
-            try outbox.enqueue(sessionID: sessionID, kind: kind)
+            try outbox.enqueue(sessionID: sessionID, kind: kind, seq: seq)
             return true
         } catch {
             lastHubProblem = error.localizedDescription

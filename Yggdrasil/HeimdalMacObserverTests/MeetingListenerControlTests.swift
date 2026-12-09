@@ -121,7 +121,7 @@ final class MeetingListenerControlTests: XCTestCase {
         hub.reachable = true
         await listener.sendPending()
         XCTAssertEqual(hub.sent.map(\.kind), queued)
-        XCTAssertEqual(hub.sent.compactMap(\.seq), [1, 2, 3])
+        XCTAssertEqual(hub.sent.compactMap(\.seq), [1, 2, 3, 3], "the stop carries the last segment number")
         XCTAssertEqual(listener.phase, .idle)
         XCTAssertTrue(listener.keptMeetings.isEmpty, "a saved transcript releases the kept audio")
     }
