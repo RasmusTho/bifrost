@@ -23,6 +23,7 @@ private final class FakeHub: MeetingHubAPI {
 
     func start(deviceID: String, source: String, title: String) async throws -> String {
         guard reachable else { throw URLError(.notConnectedToInternet) }
+        await Task.yield()  // a real suspension, as a network call has
         started.append(source)
         return "meeting-\(started.count)"
     }
@@ -156,6 +157,17 @@ final class MeetingListenerControlTests: XCTestCase {
         XCTAssertEqual(hub.sent.map(\.kind), [.stop])
         XCTAssertEqual(hub.sent.first?.sessionID, "meeting-1")
         XCTAssertEqual(relaunched.phase, .idle)
+    }
+
+    func testADoubleTapOnStartOpensOneMeeting() async throws {
+        let hub = FakeHub()
+        hub.acknowledged = true
+        let listener = try makeListener(hub, FakeSource())
+        async let first: Void = listener.start()
+        async let second: Void = listener.start()
+        _ = await (first, second)
+        XCTAssertEqual(hub.started.count, 1)
+        XCTAssertEqual(listener.meetingID, "meeting-1")
     }
 
     func testAFailedResumeClosesTheMeetingInsteadOfLeavingItOpen() async throws {

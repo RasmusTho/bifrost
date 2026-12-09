@@ -84,6 +84,8 @@ final class MeetingListener: ObservableObject {
     private var mixer: MeetingMixer
     private var nextSeq = 1
     private var sending = false
+    /// Set across the awaits in `start`, so a second tap cannot open a second meeting.
+    private var starting = false
 
     init(
         deviceID: String,
@@ -130,7 +132,9 @@ final class MeetingListener: ObservableObject {
 
     /// Starts a meeting. `source` is `manual` or `teams`; the title is optional.
     func start(source meetingSource: String = "manual", title: String = "") async {
-        guard phase == .idle || phase == .needsNotice || isFailed else { return }
+        guard !starting, phase == .idle || phase == .needsNotice || isFailed else { return }
+        starting = true
+        defer { starting = false }
         await refreshNotice()
         guard notice?.acknowledged == true else {
             phase = .needsNotice
@@ -287,18 +291,22 @@ final class MeetingListener: ObservableObject {
     /// Queues the stop for the open meeting and forgets it as open.
     private func closeMeeting() {
         guard let id = meetingID ?? outbox.openMeeting else { return }
-        enqueue(.stop, sessionID: id)
-        try? outbox.setOpenMeeting(nil)
         meetingID = nil
+        // Forget the meeting as open only once its stop is safely queued; otherwise the next
+        // launch closes it.
+        if enqueue(.stop, sessionID: id) { try? outbox.setOpenMeeting(nil) }
     }
 
-    private func enqueue(_ kind: MeetingOutboxItem.Kind, sessionID: String) {
+    @discardableResult
+    private func enqueue(_ kind: MeetingOutboxItem.Kind, sessionID: String) -> Bool {
+        defer { pendingItems = outbox.count }
         do {
             try outbox.enqueue(sessionID: sessionID, kind: kind)
+            return true
         } catch {
             lastHubProblem = error.localizedDescription
+            return false
         }
-        pendingItems = outbox.count
     }
 
     /// After a crash or quit mid-meeting, close the meeting left open on the hub, and any queued
@@ -310,10 +318,11 @@ final class MeetingListener: ObservableObject {
         if let last = items.last, last.kind != .stop, !open.contains(last.sessionID) {
             open.append(last.sessionID)
         }
+        var allQueued = true
         for id in open where !items.contains(where: { $0.sessionID == id && $0.kind == .stop }) {
-            enqueue(.stop, sessionID: id)
+            allQueued = enqueue(.stop, sessionID: id) && allQueued
         }
-        try? outbox.setOpenMeeting(nil)
+        if allQueued { try? outbox.setOpenMeeting(nil) }
         if !open.isEmpty || !items.isEmpty { phase = .finishing }
     }
 }
