@@ -29,7 +29,7 @@ private final class FakeHub: MeetingHubAPI {
 
     func send(_ item: MeetingOutboxItem, deviceID: String) async -> MeetingHubOutcome {
         guard reachable else { return .retry("offline") }
-        if refuseSegments, item.kind == .segment { return .refused(code: "capture_not_recording") }
+        if refuseSegments { return .refused(code: "meeting_not_active") }
         sent.append(item)
         return item.kind == .stop ? .finalized : .acknowledged
     }
@@ -38,11 +38,13 @@ private final class FakeHub: MeetingHubAPI {
 private final class FakeSource: MeetingAudioSource, @unchecked Sendable {
     var running = false
     var starts = 0
+    var failingStarts: Set<Int> = []
     private var handler: (@Sendable ([Float], Int, Double, Double) -> Void)?
 
     func start(_ handler: @escaping @Sendable ([Float], Int, Double, Double) -> Void) throws {
-        running = true
         starts += 1
+        if failingStarts.contains(starts) { throw URLError(.cannotOpenFile) }
+        running = true
         self.handler = handler
     }
 
@@ -135,6 +137,42 @@ final class MeetingListenerControlTests: XCTestCase {
         await listener.tick()
         XCTAssertFalse(source.running)
         if case .failed = listener.phase {} else { XCTFail("expected failed, got \(listener.phase)") }
+        XCTAssertEqual(listener.keptMeetings, ["meeting-1"], "refused audio is kept on this Mac, not deleted")
+        XCTAssertTrue(try MeetingOutbox(directory: directory).items().isEmpty)
+        XCTAssertNil(try MeetingOutbox(directory: directory).openMeeting, "the meeting was closed")
+    }
+
+    func testAMeetingOpenAtACrashIsStoppedOnLaunchEvenWithAnEmptyQueue() async throws {
+        let hub = FakeHub()
+        hub.acknowledged = true
+        let first = try makeListener(hub, FakeSource())
+        await first.start()
+        XCTAssertEqual(try MeetingOutbox(directory: directory).openMeeting, "meeting-1")
+        XCTAssertTrue(try MeetingOutbox(directory: directory).items().isEmpty)
+        // The app quits without stopping; the next launch closes the meeting on the hub.
+        let relaunched = try makeListener(hub, FakeSource())
+        XCTAssertEqual(relaunched.phase, .finishing)
+        await relaunched.sendPending()
+        XCTAssertEqual(hub.sent.map(\.kind), [.stop])
+        XCTAssertEqual(hub.sent.first?.sessionID, "meeting-1")
+        XCTAssertEqual(relaunched.phase, .idle)
+    }
+
+    func testAFailedResumeClosesTheMeetingInsteadOfLeavingItOpen() async throws {
+        let hub = FakeHub()
+        hub.acknowledged = true
+        let source = FakeSource()
+        source.failingStarts = [2]
+        let listener = try makeListener(hub, source)
+        await listener.start()
+        listener.pause()
+        listener.resume()
+        if case .failed = listener.phase {} else { XCTFail("expected failed, got \(listener.phase)") }
+        XCTAssertNil(listener.meetingID)
+        XCTAssertEqual(try MeetingOutbox(directory: directory).items().map(\.kind), [.pause, .resume, .stop])
+        XCTAssertNil(try MeetingOutbox(directory: directory).openMeeting)
+        await listener.start()
+        XCTAssertEqual(hub.started.count, 2, "a new meeting can start once the old one is closed")
     }
 
     func testAnInterruptedMeetingIsClosedOnLaunch() async throws {

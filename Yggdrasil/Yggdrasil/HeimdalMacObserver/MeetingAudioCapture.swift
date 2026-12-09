@@ -30,12 +30,14 @@ final class MacMeetingAudioSource: NSObject, MeetingAudioSource, SCStreamOutput,
 
     private let engine = AVAudioEngine()
     private var stream: SCStream?
-    private var handler: (@Sendable ([Float], Int, Double, Double) -> Void)?
+    private var handler: MeetingAudioHandler?
+    /// Changes on every start and stop, so a system-audio stream started for an earlier run is stopped.
+    private var generation = 0
     private let queue = DispatchQueue(label: "heimdal.meeting.system-audio")
     private let lock = NSLock()
     private var running = false
 
-    func start(_ handler: @escaping @Sendable ([Float], Int, Double, Double) -> Void) throws {
+    func start(_ handler: @escaping MeetingAudioHandler) throws {
         lock.lock()
         defer { lock.unlock() }
         guard !running else { return }
@@ -53,12 +55,15 @@ final class MacMeetingAudioSource: NSObject, MeetingAudioSource, SCStreamOutput,
         engine.prepare()
         try engine.start()
         running = true
-        Task { await self.startSystemAudio() }
+        generation += 1
+        let current = generation
+        Task { await self.startSystemAudio(generation: current) }
     }
 
     func stop() {
         lock.lock()
         running = false
+        generation += 1
         handler = nil
         let stream = self.stream
         self.stream = nil
@@ -70,7 +75,7 @@ final class MacMeetingAudioSource: NSObject, MeetingAudioSource, SCStreamOutput,
 
     // MARK: - System audio
 
-    private func startSystemAudio() async {
+    private func startSystemAudio(generation started: Int) async {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             guard let display = content.displays.first else { throw CaptureError.noDisplay }
@@ -86,13 +91,18 @@ final class MacMeetingAudioSource: NSObject, MeetingAudioSource, SCStreamOutput,
             let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
             try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
             lock.lock()
-            guard running else {
+            guard running, generation == started else {
                 lock.unlock()
                 return
             }
             self.stream = stream
             lock.unlock()
             try await stream.startCapture()
+            // A stop (or a stop and a new start) during startCapture: this stream must not run on.
+            lock.lock()
+            let current = running && generation == started && self.stream === stream
+            lock.unlock()
+            if !current { try? await stream.stopCapture() }
         } catch {
             // Without Screen Recording permission only the microphone is captured.
             NSLog("Heimdal meeting system audio unavailable: \(error.localizedDescription)")
@@ -100,7 +110,10 @@ final class MacMeetingAudioSource: NSObject, MeetingAudioSource, SCStreamOutput,
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .audio, sampleBuffer.isValid,
+        lock.lock()
+        let current = stream === self.stream
+        lock.unlock()
+        guard current, type == .audio, sampleBuffer.isValid,
               let description = sampleBuffer.formatDescription?.audioStreamBasicDescription,
               let samples = Self.interleaved(sampleBuffer, channels: Int(description.mChannelsPerFrame))
         else { return }

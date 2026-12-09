@@ -106,6 +106,24 @@ final class MeetingOutbox {
         ((try? fileManager.contentsOfDirectory(atPath: keptDirectory.path)) ?? []).sorted()
     }
 
+    /// The meeting this Mac has open on the hub, recorded at start and cleared once its stop is
+    /// queued, so a crash or quit mid-meeting still closes it on the next launch.
+    var openMeeting: String? {
+        guard let data = try? Data(contentsOf: openMeetingURL) else { return nil }
+        let id = String(bytes: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return id?.isEmpty == false ? id : nil
+    }
+
+    func setOpenMeeting(_ sessionID: String?) throws {
+        if let sessionID {
+            try Data(sessionID.utf8).write(to: openMeetingURL, options: .atomic)
+        } else if fileManager.fileExists(atPath: openMeetingURL.path) {
+            try fileManager.removeItem(at: openMeetingURL)
+        }
+    }
+
+    private var openMeetingURL: URL { directory.appendingPathComponent("open-meeting") }
+
     /// Every pending item, oldest first.
     func items() throws -> [MeetingOutboxItem] {
         try Self.ordinals(in: directory, fileManager: fileManager).map { ordinal in

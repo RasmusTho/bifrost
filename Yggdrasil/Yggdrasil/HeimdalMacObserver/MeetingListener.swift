@@ -139,6 +139,7 @@ final class MeetingListener: ObservableObject {
         do {
             let id = try await hub.start(deviceID: deviceID, source: meetingSource, title: title)
             meetingID = id
+            try outbox.setOpenMeeting(id)
             nextSeq = 1
             mixer = MeetingMixer(segmentSeconds: segmentSeconds)
             try startSource()
@@ -146,10 +147,7 @@ final class MeetingListener: ObservableObject {
             lastHubProblem = nil
         } catch {
             source.stop()
-            if let id = meetingID {
-                enqueue(.stop, sessionID: id)  // close the hub meeting we opened
-            }
-            meetingID = nil
+            closeMeeting()  // close the hub meeting we opened, if any
             phase = .failed(error.localizedDescription)
         }
     }
@@ -171,6 +169,8 @@ final class MeetingListener: ObservableObject {
             try startSource()
             phase = .recording
         } catch {
+            source.stop()
+            closeMeeting()  // the meeting cannot go on: close it so the hub saves what it has
             phase = .failed(error.localizedDescription)
         }
         Task { await sendPending() }
@@ -181,8 +181,7 @@ final class MeetingListener: ObservableObject {
         source.stop()
         phase = .finishing
         enqueueSegments(mixer.drain(), sessionID: id)
-        enqueue(.stop, sessionID: id)
-        meetingID = nil
+        closeMeeting()
         Task { await sendPending() }
     }
 
@@ -207,34 +206,46 @@ final class MeetingListener: ObservableObject {
             if phase == .finishing, pendingItems == 0 { phase = .idle }
         }
         while let item = try? outbox.head() {
-            switch await hub.send(item, deviceID: deviceID) {
-            case .acknowledged:
-                if item.kind == .segment {
-                    try? outbox.retain(item)  // kept until the hub saves the transcript
-                } else {
-                    try? outbox.acknowledge(item)
-                }
-                lastHubProblem = nil
-            case .finalized:
-                try? outbox.acknowledge(item)
-                try? outbox.release(sessionID: item.sessionID)
-                lastHubProblem = nil
-            case let .refused(code):
-                // The hub will never take this item (its meeting is not recording there).
-                try? outbox.acknowledge(item)
-                refusedItems += 1
-                lastHubProblem = "The hub refused buffered meeting audio (\(code))."
-                if item.sessionID == meetingID, phase == .recording, item.kind == .segment {
-                    // The meeting was paused or stopped on the hub: stop capturing here too.
-                    source.stop()
-                    phase = .failed("The meeting is no longer recording on the hub.")
-                    meetingID = nil
-                }
-            case let .retry(reason):
+            let outcome = await hub.send(item, deviceID: deviceID)
+            if case let .retry(reason) = outcome {
                 lastHubProblem = reason
                 return
             }
+            do {
+                try settle(item, outcome)
+            } catch {
+                // The item could not leave the queue: stop here instead of re-sending it in a loop.
+                lastHubProblem = error.localizedDescription
+                return
+            }
             pendingItems = outbox.count
+        }
+    }
+
+    /// Moves an item the hub answered out of the queue. Sent or refused audio stays on this Mac
+    /// until the hub saves the meeting's transcript.
+    private func settle(_ item: MeetingOutboxItem, _ outcome: MeetingHubOutcome) throws {
+        switch outcome {
+        case .acknowledged:
+            try dequeue(item)
+            lastHubProblem = nil
+        case .finalized:
+            try outbox.acknowledge(item)
+            try outbox.release(sessionID: item.sessionID)
+            lastHubProblem = nil
+        case let .refused(code):
+            try dequeue(item)
+            refusedItems += 1
+            lastHubProblem = "The hub refused buffered meeting audio (\(code))."
+            if item.sessionID == meetingID, phase == .recording, item.kind == .segment {
+                // The meeting was paused or stopped on the hub: stop capturing here and close it.
+                source.stop()
+                enqueueSegments(mixer.drain(), sessionID: item.sessionID)
+                closeMeeting()
+                phase = .failed("The meeting is no longer recording on the hub.")
+            }
+        case .retry:
+            break
         }
     }
 
@@ -264,6 +275,23 @@ final class MeetingListener: ObservableObject {
         pendingItems = outbox.count
     }
 
+    /// Takes an answered item out of the queue; a segment is kept on this Mac, not deleted.
+    private func dequeue(_ item: MeetingOutboxItem) throws {
+        if item.kind == .segment {
+            try outbox.retain(item)
+        } else {
+            try outbox.acknowledge(item)
+        }
+    }
+
+    /// Queues the stop for the open meeting and forgets it as open.
+    private func closeMeeting() {
+        guard let id = meetingID ?? outbox.openMeeting else { return }
+        enqueue(.stop, sessionID: id)
+        try? outbox.setOpenMeeting(nil)
+        meetingID = nil
+    }
+
     private func enqueue(_ kind: MeetingOutboxItem.Kind, sessionID: String) {
         do {
             try outbox.enqueue(sessionID: sessionID, kind: kind)
@@ -273,10 +301,19 @@ final class MeetingListener: ObservableObject {
         pendingItems = outbox.count
     }
 
-    /// After a crash or quit mid-meeting the outbox may hold a meeting with no stop: close it.
+    /// After a crash or quit mid-meeting, close the meeting left open on the hub, and any queued
+    /// meeting that has no stop, so the hub saves its transcript.
     private func closeInterruptedMeeting() {
-        guard let items = try? outbox.items(), let last = items.last, last.kind != .stop else { return }
-        enqueue(.stop, sessionID: last.sessionID)
-        phase = .finishing
+        let items = (try? outbox.items()) ?? []
+        var open: [String] = []
+        if let recorded = outbox.openMeeting { open.append(recorded) }
+        if let last = items.last, last.kind != .stop, !open.contains(last.sessionID) {
+            open.append(last.sessionID)
+        }
+        for id in open where !items.contains(where: { $0.sessionID == id && $0.kind == .stop }) {
+            enqueue(.stop, sessionID: id)
+        }
+        try? outbox.setOpenMeeting(nil)
+        if !open.isEmpty || !items.isEmpty { phase = .finishing }
     }
 }
