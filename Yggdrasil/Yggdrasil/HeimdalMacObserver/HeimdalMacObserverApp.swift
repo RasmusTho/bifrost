@@ -72,18 +72,47 @@ final class HeimdalMacObserverRuntime: ObservableObject {
     }
 }
 
+@MainActor
+enum MeetingListenerFactory {
+    /// The live meeting listener, or nil (with the reason) when the hub or storage is unavailable.
+    static func live() -> (MeetingListener?, String?) {
+        do {
+            let directory = try ScreenObserverStorage.applicationSupportDirectory()
+            let machine = try ScreenMachineIdentityStore(directoryURL: directory).loadOrCreate()
+            let outbox = try MeetingOutbox(directory: directory.appendingPathComponent("meetings", isDirectory: true))
+            let listener = MeetingListener(
+                deviceID: "mac-\(machine.lowercased())",
+                hub: try MeetingHubClient.configured(),
+                source: MacMeetingAudioSource(),
+                outbox: outbox,
+                clock: MeetingHostClock.now
+            )
+            return (listener, nil)
+        } catch {
+            return (nil, error.localizedDescription)
+        }
+    }
+}
+
 @main
 struct HeimdalMacObserverApp: App {
     @StateObject private var runtime: HeimdalMacObserverRuntime
+    @StateObject private var meetings: MeetingListenerHost
 
     init() {
         _runtime = StateObject(wrappedValue: HeimdalMacObserverRuntime.live())
+        _meetings = StateObject(wrappedValue: MeetingListenerHost())
     }
 
     var body: some Scene {
         WindowGroup {
-            HeimdalMacObserverView(runtime: runtime)
-                .task { await runtime.start() }
+            VStack(alignment: .leading, spacing: 0) {
+                HeimdalMacObserverView(runtime: runtime)
+                Divider()
+                MeetingListenerView(host: meetings)
+            }
+            .task { await runtime.start() }
+            .task { await meetings.run() }
         }
     }
 }
@@ -116,7 +145,8 @@ private struct HeimdalMacObserverView: View {
             Divider()
             Text(
                 "Only the frontmost application window is sampled. Keyboard input, clipboard, audio, "
-                    + "and continuous video are not collected."
+                    + "and continuous video are not collected by the screen observer. Meeting capture "
+                    + "below is separate and records only a meeting you start."
             )
                 .font(.callout)
                 .foregroundStyle(.secondary)
