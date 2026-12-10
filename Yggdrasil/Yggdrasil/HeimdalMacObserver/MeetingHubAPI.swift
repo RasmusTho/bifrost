@@ -50,7 +50,7 @@ enum MeetingHubError: LocalizedError, Equatable {
 
 /// HTTP client for the hub's device meeting routes (`/api/heimdal/meeting/device`).
 struct MeetingHubClient: MeetingHubAPI {
-    private let baseURL: URL
+    let baseURL: URL
     private let apiKey: String?
     private let session: URLSession
     private static let redirectDelegate = MeetingHubRejectRedirects()
@@ -64,10 +64,15 @@ struct MeetingHubClient: MeetingHubAPI {
         self.session = session
     }
 
-    static func configured() throws -> MeetingHubClient {
-        let environment = ProcessInfo.processInfo.environment
+    /// The preference holding the hub address, for an app opened without environment variables.
+    static let storedAddressKey = "HeimdalMeetingHubURL"
+
+    static func configured(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        defaults: UserDefaults = .standard
+    ) throws -> MeetingHubClient {
         let address = environment["HEIMDAL_MEETING_HUB_URL"] ?? environment["HEIMDAL_SCREEN_HUB_URL"]
-            ?? "http://127.0.0.1:8000"
+            ?? defaults.string(forKey: storedAddressKey) ?? "http://127.0.0.1:8000"
         guard let url = URL(string: address) else { throw ScreenControlAPI.APIError.invalidHubAddress }
         return try MeetingHubClient(baseURL: url, apiKey: environment["HEIMDAL_SCREEN_API_KEY"])
     }

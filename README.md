@@ -48,6 +48,10 @@ sensor allow-list ownership remain with the hub.
   `HEIMDAL_SCREEN_HUB_URL` and provide its `X-API-Key` through `HEIMDAL_SCREEN_API_KEY`; the key is
   held only in process memory and sent with control and capture requests. The app does not persist it.
   Missing or invalid remote authentication leaves capture paused and queued frames intact.
+- Meeting capture uses `HEIMDAL_MEETING_HUB_URL`, then `HEIMDAL_SCREEN_HUB_URL`, then the address stored with
+  `defaults write com.rasmusthornberg.heimdalmacobserver HeimdalMeetingHubURL <address>`, so an app opened
+  from Finder finds its hub too. Plain HTTP works on the local network and the tailnet (by IP address); macOS
+  blocks it elsewhere.
 - `Packages/YggdrasilCore/` — the platform-agnostic Swift package (frontmatter/markdown parsing,
   `_heimdal/**` note models, vault path resolution) the app target depends on; `swift test` runs its
   unit tests without needing a simulator.
