@@ -26,6 +26,9 @@ struct TeamsAutoStartPolicy {
     private(set) var inMeeting = false
     private var lastSeenAt: Double?
     private var lastNamedAt: Double?
+    /// A stop the user made survives a meeting the two-minute cap ended while Teams stayed open;
+    /// it clears only once the browser or Teams is quiet.
+    private var carriedSuppression = false
     private var startedByPolicy = false
     private var attemptedAt: Double?
     private var attempts = 0
@@ -71,15 +74,23 @@ struct TeamsAutoStartPolicy {
     /// Follows the meeting; returns the decision when it has just ended.
     private mutating func track(signal: TeamsMeetingSignal, capturing: Bool, now: Double) -> Decision? {
         if signal.inMeeting {
-            if !inMeeting { self = Self(debounceSeconds: debounceSeconds, retrySeconds: retrySeconds, meeting: true) }
+            if !inMeeting {
+                let carried = carriedSuppression
+                self = Self(debounceSeconds: debounceSeconds, retrySeconds: retrySeconds, meeting: true)
+                suppressed = carried
+            }
             lastSeenAt = now
             lastNamedAt = now
         } else if inMeeting, signal.sustains, let named = lastNamedAt, now - named < maxSustainSeconds {
             lastSeenAt = now
         } else if inMeeting, let seen = lastSeenAt, now - seen >= debounceSeconds {
             let stop = startedByPolicy && capturing
+            let carry = suppressed && signal.sustains
             self = Self(debounceSeconds: debounceSeconds, retrySeconds: retrySeconds, meeting: false)
+            carriedSuppression = carry
             return stop ? .stop : Decision.none
+        } else if !inMeeting, !signal.sustains {
+            carriedSuppression = false
         }
         return nil
     }
