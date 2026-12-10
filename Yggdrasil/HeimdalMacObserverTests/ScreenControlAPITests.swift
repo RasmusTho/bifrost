@@ -291,7 +291,8 @@ private struct ScreenAPIStubResponse {
     let body: Data
 }
 
-private final class ScreenAPIRedirectServer {
+/// Answers the first request with a 307 to itself and later ones with 200; shared by redirect tests.
+final class ScreenAPIRedirectServer {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "ScreenAPIRedirectServer")
     private let lock = NSLock()
