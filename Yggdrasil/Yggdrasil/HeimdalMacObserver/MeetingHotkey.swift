@@ -39,7 +39,7 @@ struct MeetingHotkeyShortcut: Codable, Equatable {
 
     /// The standard shortcut by its symbols; a custom one by its codes.
     var displayName: String {
-        self == .standard ? "⌃⌥M" : "The meeting shortcut"
+        self == .standard ? "⌃⌥M" : "your meeting shortcut"
     }
 
     static func stored(in defaults: UserDefaults = .standard) -> MeetingHotkeyShortcut {

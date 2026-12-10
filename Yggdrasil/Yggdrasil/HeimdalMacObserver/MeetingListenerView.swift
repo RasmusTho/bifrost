@@ -31,8 +31,8 @@ final class MeetingListenerHost: ObservableObject {
         let hotkey = MeetingGlobalHotkey { Task { await MeetingHotkeyAction.perform(on: listener) } }
         let shortcut = MeetingHotkeyShortcut.stored()
         hotkeyNote = hotkey.register(shortcut)
-            ? "\(shortcut.displayName) starts or stops a meeting from any app."
-            : "The shortcut \(shortcut.displayName) is used by another app."
+            ? "Press \(shortcut.displayName) in any app to start or stop a meeting."
+            : "Another app already uses \(shortcut.displayName); start meetings here instead."
         self.hotkey = hotkey
         loop = Task { @MainActor in
             await listener.refreshNotice()
