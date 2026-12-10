@@ -34,6 +34,8 @@ struct TeamsAutoStartPolicy {
     /// until neither Teams nor a browser has used the microphone for `debounceSeconds`.
     private var heldByUser = false
     private var micOffSince: Double?
+    /// The policy itself asked for a stop on the previous step: that capture's end is no user stop.
+    private var stoppedLastStep = false
 
     init(debounceSeconds: Double = 10, retrySeconds: Double = 30) {
         self.debounceSeconds = debounceSeconds
@@ -47,14 +49,20 @@ struct TeamsAutoStartPolicy {
         defer { wasCapturing = capturing }
 
         followMicrophone(signal, now: now)
-        if let ended = track(signal: signal, capturing: capturing, now: now) { return ended }
-        guard inMeeting else { return .none }
-
+        let policyStopped = stoppedLastStep
+        stoppedLastStep = false
         if wasCapturing, !capturing {
-            // Stopped during the meeting: respect it, and a capture started later is not ours.
-            heldByUser = true
+            // Stopped while Teams is in a meeting or still has the microphone: that is the user's
+            // stop (unless it was ours), and a capture started later is not ours either.
+            if !policyStopped, inMeeting || Self.microphoneInUse(signal) { heldByUser = true }
             startedByPolicy = false
         }
+        if let ended = track(signal: signal, capturing: capturing, now: now) {
+            stoppedLastStep = ended == .stop
+            return ended
+        }
+        guard inMeeting else { return .none }
+
         guard signal.inMeeting, enabled, !heldByUser, !capturing else { return .none }
         switch phase {
         case .idle where attemptedAt == nil:
@@ -74,13 +82,17 @@ struct TeamsAutoStartPolicy {
 
     /// A user's stop is lifted only once Teams and the browsers have left the microphone alone.
     private mutating func followMicrophone(_ signal: TeamsMeetingSignal, now: Double) {
-        if signal.micActive || signal.inMeeting || signal.sustains {
+        if Self.microphoneInUse(signal) {
             micOffSince = nil
             return
         }
         let off = micOffSince ?? now
         micOffSince = off
         if now - off >= debounceSeconds { heldByUser = false }
+    }
+
+    private static func microphoneInUse(_ signal: TeamsMeetingSignal) -> Bool {
+        signal.micActive || signal.inMeeting || signal.sustains
     }
 
     /// Follows the meeting; returns the decision when it has just ended.

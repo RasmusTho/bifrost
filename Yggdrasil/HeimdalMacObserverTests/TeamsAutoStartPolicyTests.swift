@@ -93,6 +93,35 @@ final class TeamsAutoStartPolicyTests: XCTestCase {
         XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 302), .none, "no restart")
     }
 
+    func testAStopAfterTheTitleTrackedMeetingEndedStillHolds() {
+        let elsewhere = TeamsMeetingSignal(inMeeting: false, title: nil, micActive: true)
+        // The user started by hand, read mail past the debounce, then stopped there.
+        var userStarted = TeamsAutoStartPolicy(debounceSeconds: 10)
+        XCTAssertEqual(userStarted.decide(signal: meeting, phase: .recording, enabled: true, now: 0), .none)
+        for second in stride(from: 2.0, through: 14, by: 2) {
+            XCTAssertEqual(userStarted.decide(signal: elsewhere, phase: .recording, enabled: true, now: second), .none)
+        }
+        XCTAssertEqual(userStarted.decide(signal: elsewhere, phase: .idle, enabled: true, now: 16), .none)
+        XCTAssertEqual(userStarted.decide(signal: meeting, phase: .idle, enabled: true, now: 20), .none, "no restart")
+
+        // The user stops on the very step the debounce ends the policy's meeting.
+        var sameStep = TeamsAutoStartPolicy(debounceSeconds: 10)
+        XCTAssertEqual(sameStep.decide(signal: meeting, phase: .idle, enabled: true, now: 0), start)
+        XCTAssertEqual(sameStep.decide(signal: meeting, phase: .recording, enabled: true, now: 2), .none)
+        XCTAssertEqual(sameStep.decide(signal: elsewhere, phase: .idle, enabled: true, now: 12), .none)
+        XCTAssertEqual(sameStep.decide(signal: meeting, phase: .idle, enabled: true, now: 14), .none, "no restart")
+    }
+
+    func testThePolicysOwnStopIsNoUserStop() {
+        let elsewhere = TeamsMeetingSignal(inMeeting: false, title: nil, micActive: true)
+        var policy = TeamsAutoStartPolicy(debounceSeconds: 10)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 0), start)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .recording, enabled: true, now: 2), .none)
+        XCTAssertEqual(policy.decide(signal: elsewhere, phase: .recording, enabled: true, now: 12), .stop)
+        XCTAssertEqual(policy.decide(signal: elsewhere, phase: .finishing, enabled: true, now: 14), .none)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 20), start)
+    }
+
     func testAStartThatKeepsFailingIsTriedAtMostThreeTimes() {
         var policy = TeamsAutoStartPolicy(debounceSeconds: 10, retrySeconds: 30)
         XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 0), start)
