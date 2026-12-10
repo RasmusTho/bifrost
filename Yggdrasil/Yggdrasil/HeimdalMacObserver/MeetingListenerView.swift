@@ -22,6 +22,8 @@ final class MeetingListenerHost: ObservableObject {
     private var pill: MeetingPillController?
     private var hotkey: MeetingGlobalHotkey?
     private var loop: Task<Void, Never>?
+    /// Starts and stops captures with Teams meetings; nil until `start()`.
+    @Published private(set) var teams: TeamsAutoStarter?
 
     /// Starts the tick loop, the pill and the hotkey once, for the app's lifetime: closing a window
     /// does not stop them while a meeting can still be recording.
@@ -34,6 +36,9 @@ final class MeetingListenerHost: ObservableObject {
             ? "Press \(shortcut.displayName) in any app to start or stop a meeting."
             : "Another app already uses \(shortcut.displayName); start meetings here instead."
         self.hotkey = hotkey
+        let teams = TeamsAutoStarter(listener: listener)
+        teams.start()
+        self.teams = teams
         loop = Task { @MainActor in
             await listener.refreshNotice()
             while !Task.isCancelled {
@@ -54,6 +59,14 @@ struct MeetingListenerView: View {
             if let listener = host.listener {
                 MeetingListenerControls(listener: listener)
                 Text(host.hotkeyNote).font(.caption).foregroundStyle(.secondary)
+                if let teams = host.teams {
+                    if #available(macOS 14.2, *) {
+                        TeamsAutoStartToggle(teams: teams)
+                    } else {
+                        Text("Recording Teams meetings automatically needs macOS 14.2 or later.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
             } else {
                 Text(host.startupError ?? "Meeting capture is unavailable.")
                     .foregroundStyle(.secondary)
@@ -137,5 +150,20 @@ private struct MeetingListenerControls: View {
         case .finishing: "Stopped. Sending the rest to the hub…"
         case let .failed(reason): "Not recording: \(reason)"
         }
+    }
+}
+
+/// The setting that turns Teams auto-start on or off (on by default).
+private struct TeamsAutoStartToggle: View {
+    @ObservedObject var teams: TeamsAutoStarter
+
+    var body: some View {
+        Toggle("Record Teams meetings automatically", isOn: $teams.enabled)
+            .accessibilityIdentifier("TeamsAutoStart")
+        Toggle("Also record Teams in a web browser", isOn: $teams.includeWeb)
+            .disabled(!teams.enabled)
+            .accessibilityIdentifier("TeamsAutoStartWeb")
+        Text("Another call in the same browser can be mistaken for a Teams meeting and recorded.")
+            .font(.caption).foregroundStyle(.secondary)
     }
 }
