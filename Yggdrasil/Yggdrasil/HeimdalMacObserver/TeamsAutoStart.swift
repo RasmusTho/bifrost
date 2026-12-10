@@ -40,24 +40,15 @@ struct TeamsAutoStartPolicy {
         let capturing = phase == .recording || phase == .paused
         defer { wasCapturing = capturing }
 
-        if signal.inMeeting {
-            if !inMeeting { self = Self(debounceSeconds: debounceSeconds, retrySeconds: retrySeconds, meeting: true) }
-            lastSeenAt = now
-        } else if inMeeting {
-            guard let seen = lastSeenAt, now - seen >= debounceSeconds else { return .none }
-            let stop = startedByPolicy && capturing
-            self = Self(debounceSeconds: debounceSeconds, retrySeconds: retrySeconds, meeting: false)
-            return stop ? .stop : .none
-        } else {
-            return .none
-        }
+        if let ended = track(signal: signal, capturing: capturing, now: now) { return ended }
+        guard inMeeting else { return .none }
 
         if wasCapturing, !capturing {
             // Stopped during the meeting: respect it, and a capture started later is not ours.
             suppressed = true
             startedByPolicy = false
         }
-        guard enabled, !suppressed, !capturing else { return .none }
+        guard signal.inMeeting, enabled, !suppressed, !capturing else { return .none }
         switch phase {
         case .idle where attemptedAt == nil:
             break
@@ -72,6 +63,21 @@ struct TeamsAutoStartPolicy {
         attempts += 1
         startedByPolicy = true
         return .start(title: signal.title ?? "")
+    }
+
+    /// Follows the meeting; returns the decision when it has just ended.
+    private mutating func track(signal: TeamsMeetingSignal, capturing: Bool, now: Double) -> Decision? {
+        if signal.inMeeting {
+            if !inMeeting { self = Self(debounceSeconds: debounceSeconds, retrySeconds: retrySeconds, meeting: true) }
+            lastSeenAt = now
+        } else if inMeeting, signal.sustains {
+            lastSeenAt = now
+        } else if inMeeting, let seen = lastSeenAt, now - seen >= debounceSeconds {
+            let stop = startedByPolicy && capturing
+            self = Self(debounceSeconds: debounceSeconds, retrySeconds: retrySeconds, meeting: false)
+            return stop ? .stop : Decision.none
+        }
+        return nil
     }
 
     private init(debounceSeconds: Double, retrySeconds: Double, meeting: Bool) {

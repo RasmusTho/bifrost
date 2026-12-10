@@ -18,6 +18,9 @@ struct WindowTitle: Equatable {
 struct TeamsMeetingSignal: Equatable {
     let inMeeting: Bool
     let title: String?
+    /// Not enough to start a meeting, but keeps a running one going: the browser still uses the
+    /// microphone and Teams is still open (the user looked at Chat or Calendar mid-meeting).
+    var sustains = false
 
     static let none = TeamsMeetingSignal(inMeeting: false, title: nil)
 }
@@ -53,6 +56,9 @@ enum TeamsMeetingDetector {
         }
         if browserInput, let title = meetingTitle(webWindows) {
             return TeamsMeetingSignal(inMeeting: true, title: title)
+        }
+        if browserInput, !webWindows.isEmpty {
+            return TeamsMeetingSignal(inMeeting: false, title: nil, sustains: true)
         }
         return .none
     }

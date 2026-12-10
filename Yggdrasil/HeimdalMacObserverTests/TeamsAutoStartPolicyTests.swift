@@ -42,6 +42,17 @@ final class TeamsAutoStartPolicyTests: XCTestCase {
         XCTAssertEqual(policy.decide(signal: .none, phase: .recording, enabled: true, now: 20), .none)
     }
 
+    func testLookingAtChatDuringAWebMeetingNeitherStopsNorStartsACapture() {
+        let chat = TeamsMeetingSignal(inMeeting: false, title: nil, sustains: true)
+        var policy = TeamsAutoStartPolicy(debounceSeconds: 10)
+        XCTAssertEqual(policy.decide(signal: chat, phase: .idle, enabled: true, now: 0), .none, "chat starts nothing")
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 1), start)
+        XCTAssertEqual(policy.decide(signal: chat, phase: .recording, enabled: true, now: 2), .none)
+        XCTAssertEqual(policy.decide(signal: chat, phase: .recording, enabled: true, now: 30), .none, "no split")
+        XCTAssertEqual(policy.decide(signal: .none, phase: .recording, enabled: true, now: 35), .none)
+        XCTAssertEqual(policy.decide(signal: .none, phase: .recording, enabled: true, now: 41), .stop)
+    }
+
     func testAStartThatKeepsFailingIsTriedAtMostThreeTimes() {
         var policy = TeamsAutoStartPolicy(debounceSeconds: 10, retrySeconds: 30)
         XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 0), start)
