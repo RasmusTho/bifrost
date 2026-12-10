@@ -37,6 +37,11 @@ struct MeetingHotkeyShortcut: Codable, Equatable {
     )
     static let defaultsKey = "HeimdalMeetingHotkey"
 
+    /// The standard shortcut by its symbols; a custom one by its codes.
+    var displayName: String {
+        self == .standard ? "⌃⌥M" : "The meeting shortcut"
+    }
+
     static func stored(in defaults: UserDefaults = .standard) -> MeetingHotkeyShortcut {
         guard let data = defaults.data(forKey: defaultsKey),
               let shortcut = try? JSONDecoder().decode(MeetingHotkeyShortcut.self, from: data)
@@ -50,6 +55,7 @@ struct MeetingHotkeyShortcut: Codable, Equatable {
 }
 
 /// A system-wide hotkey (Carbon `RegisterEventHotKey`, which needs no accessibility permission).
+/// The listener host keeps one for the app's lifetime, so the handler's context stays valid.
 @MainActor
 final class MeetingGlobalHotkey {
     private let action: @MainActor () -> Void
@@ -68,8 +74,16 @@ final class MeetingGlobalHotkey {
         let context = Unmanaged.passUnretained(self).toOpaque()
         let installed = InstallEventHandler(
             GetApplicationEventTarget(),
-            { _, _, context in
-                guard let context else { return noErr }
+            { _, event, context in
+                guard let context, let event else { return noErr }
+                var pressed = EventHotKeyID()
+                let read = GetEventParameter(
+                    event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                    nil, MemoryLayout<EventHotKeyID>.size, nil, &pressed
+                )
+                guard read == noErr, pressed.signature == MeetingGlobalHotkey.signature else {
+                    return OSStatus(eventNotHandledErr)
+                }
                 let hotkey = Unmanaged<MeetingGlobalHotkey>.fromOpaque(context).takeUnretainedValue()
                 Task { @MainActor in hotkey.action() }
                 return noErr
@@ -77,12 +91,19 @@ final class MeetingGlobalHotkey {
             1, &spec, context, &handler
         )
         guard installed == noErr else { return false }
-        let id = EventHotKeyID(signature: OSType(0x4844_4D4D), id: 1)  // "HDMM"
+        let id = EventHotKeyID(signature: Self.signature, id: 1)
         let status = RegisterEventHotKey(
             shortcut.keyCode, shortcut.modifiers, id, GetApplicationEventTarget(), 0, &hotKey
         )
-        return status == noErr
+        guard status == noErr else {
+            unregister()
+            return false
+        }
+        return true
     }
+
+    /// "HDMM": only this hotkey's presses are handled here.
+    nonisolated static let signature = OSType(0x4844_4D4D)
 
     func unregister() {
         if let hotKey { UnregisterEventHotKey(hotKey) }

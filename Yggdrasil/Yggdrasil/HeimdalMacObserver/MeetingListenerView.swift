@@ -17,19 +17,29 @@ final class MeetingListenerHost: ObservableObject {
         }
     }
 
+    /// How to start or stop a meeting from any app, or why the shortcut is unavailable.
+    @Published private(set) var hotkeyNote = ""
     private var pill: MeetingPillController?
     private var hotkey: MeetingGlobalHotkey?
+    private var loop: Task<Void, Never>?
 
-    func run() async {
-        guard let listener else { return }
+    /// Starts the tick loop, the pill and the hotkey once, for the app's lifetime: closing a window
+    /// does not stop them while a meeting can still be recording.
+    func start() {
+        guard loop == nil, let listener else { return }
         pill = MeetingPillController(listener: listener)
         let hotkey = MeetingGlobalHotkey { Task { await MeetingHotkeyAction.perform(on: listener) } }
-        hotkey.register(MeetingHotkeyShortcut.stored())
+        let shortcut = MeetingHotkeyShortcut.stored()
+        hotkeyNote = hotkey.register(shortcut)
+            ? "\(shortcut.displayName) starts or stops a meeting from any app."
+            : "The shortcut \(shortcut.displayName) is used by another app."
         self.hotkey = hotkey
-        await listener.refreshNotice()
-        while !Task.isCancelled {
-            await listener.tick()
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        loop = Task { @MainActor in
+            await listener.refreshNotice()
+            while !Task.isCancelled {
+                await listener.tick()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
         }
     }
 }
@@ -43,6 +53,7 @@ struct MeetingListenerView: View {
             Text("Meeting capture").font(.headline)
             if let listener = host.listener {
                 MeetingListenerControls(listener: listener)
+                Text(host.hotkeyNote).font(.caption).foregroundStyle(.secondary)
             } else {
                 Text(host.startupError ?? "Meeting capture is unavailable.")
                     .foregroundStyle(.secondary)
@@ -83,7 +94,6 @@ private struct MeetingListenerControls: View {
                     .disabled(listener.notice?.acknowledged != true)
                 }
             }
-            Text("⌃⌥M starts or stops a meeting from any app.").font(.caption).foregroundStyle(.secondary)
             if listener.pendingItems > 0 {
                 Text("\(listener.pendingItems) items waiting for the hub.").foregroundStyle(.secondary)
             }

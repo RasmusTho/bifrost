@@ -23,8 +23,13 @@ final class MeetingPillModelTests: XCTestCase {
         let offline = MeetingPillModel.make(
             phase: .recording, startedAt: 0, now: 1, pendingItems: 3, hubProblem: "offline"
         )
-        XCTAssertEqual(offline.status, .buffering)
-        XCTAssertTrue(offline.canPause)
+        XCTAssertEqual(offline.status, .recording)
+        XCTAssertTrue(offline.buffering && offline.canPause)
+        let pausedOffline = MeetingPillModel.make(
+            phase: .paused, startedAt: 0, now: 1, pendingItems: 3, hubProblem: "offline"
+        )
+        XCTAssertEqual(pausedOffline.status, .paused, "a paused meeting never reads as recording")
+        XCTAssertTrue(pausedOffline.buffering && pausedOffline.canResume)
     }
 
     func testThePillFollowsTheListenersEffectiveState() async throws {
