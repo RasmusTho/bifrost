@@ -1,0 +1,123 @@
+import SwiftUI
+
+/// Owns the meeting listener and its once-a-second tick for the app's lifetime.
+@MainActor
+final class MeetingListenerHost: ObservableObject {
+    let listener: MeetingListener?
+    let startupError: String?
+
+    init(listener: MeetingListener? = nil, startupError: String? = nil) {
+        if listener == nil, startupError == nil {
+            let (live, error) = MeetingListenerFactory.live()
+            self.listener = live
+            self.startupError = error
+        } else {
+            self.listener = listener
+            self.startupError = startupError
+        }
+    }
+
+    func run() async {
+        guard let listener else { return }
+        await listener.refreshNotice()
+        while !Task.isCancelled {
+            await listener.tick()
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+    }
+}
+
+/// Meeting capture controls: the one-time notice, start, pause, resume and stop.
+struct MeetingListenerView: View {
+    @ObservedObject var host: MeetingListenerHost
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Meeting capture").font(.headline)
+            if let listener = host.listener {
+                MeetingListenerControls(listener: listener)
+            } else {
+                Text(host.startupError ?? "Meeting capture is unavailable.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(20)
+        .accessibilityIdentifier("MeetingCapture")
+    }
+}
+
+private struct MeetingListenerControls: View {
+    @ObservedObject var listener: MeetingListener
+    @State private var language = "sv"
+    @State private var title = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(stateText).accessibilityIdentifier("MeetingCaptureState")
+            if listener.phase == .needsNotice || listener.notice?.acknowledged == false {
+                noticeSection
+            }
+            HStack {
+                switch listener.phase {
+                case .recording:
+                    Button("Pause") { listener.pause() }
+                    Button("Stop") { listener.stop() }
+                case .paused:
+                    Button("Resume") { listener.resume() }
+                    Button("Stop") { listener.stop() }
+                case .finishing:
+                    EmptyView()
+                default:
+                    TextField("Title (optional)", text: $title).frame(maxWidth: 240)
+                    Button("Start meeting") {
+                        Task { await listener.start(title: title) }
+                        title = ""
+                    }
+                    .disabled(listener.notice?.acknowledged != true)
+                }
+            }
+            if listener.pendingItems > 0 {
+                Text("\(listener.pendingItems) items waiting for the hub.").foregroundStyle(.secondary)
+            }
+            if !listener.keptMeetings.isEmpty {
+                Text(
+                    "Audio of \(listener.keptMeetings.count) meeting(s) is kept on this Mac "
+                        + "until the hub saves the transcript."
+                )
+                    .foregroundStyle(.secondary)
+            }
+            if let problem = listener.lastHubProblem {
+                Text(problem).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private var noticeSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Notice language", selection: $language) {
+                Text("Svenska").tag("sv")
+                Text("English").tag("en")
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 240)
+            Text(listener.notice?.texts[language]?.text ?? "Loading the notice…")
+                .fixedSize(horizontal: false, vertical: true)
+            Button("I inform the participants of this notice") {
+                Task { await listener.acknowledge(language: language) }
+            }
+            .disabled(listener.notice?.texts[language] == nil)
+            Text("Asked once on this Mac.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var stateText: String {
+        switch listener.phase {
+        case .idle: "No meeting running."
+        case .needsNotice: "Acknowledge the participant notice to start."
+        case .recording: "Recording the microphone and meeting audio."
+        case .paused: "Paused. Nothing is recorded."
+        case .finishing: "Stopped. Sending the rest to the hub…"
+        case let .failed(reason): "Not recording: \(reason)"
+        }
+    }
+}
