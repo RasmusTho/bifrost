@@ -18,11 +18,14 @@ struct TeamsAutoStartPolicy {
 
     let debounceSeconds: Double
     let retrySeconds: Double
+    /// Starts tried per meeting; a start that keeps failing is not retried forever.
+    let maxAttempts = 3
 
     private(set) var inMeeting = false
     private var lastSeenAt: Double?
     private var startedByPolicy = false
     private var attemptedAt: Double?
+    private var attempts = 0
     private var suppressed = false
     private var wasCapturing = false
 
@@ -49,18 +52,24 @@ struct TeamsAutoStartPolicy {
             return .none
         }
 
-        if wasCapturing, !capturing { suppressed = true }  // stopped during the meeting: respect it
+        if wasCapturing, !capturing {
+            // Stopped during the meeting: respect it, and a capture started later is not ours.
+            suppressed = true
+            startedByPolicy = false
+        }
         guard enabled, !suppressed, !capturing else { return .none }
         switch phase {
         case .idle where attemptedAt == nil:
             break
         case .failed:
-            // Only a start of ours that failed (hub unreachable) is retried, and not too often.
-            guard let attempted = attemptedAt, now - attempted >= retrySeconds else { return .none }
+            // Only a start of ours that failed is retried, not too often and not forever.
+            guard let attempted = attemptedAt, now - attempted >= retrySeconds, attempts < maxAttempts
+            else { return .none }
         default:
             return .none
         }
         attemptedAt = now
+        attempts += 1
         startedByPolicy = true
         return .start(title: signal.title ?? "")
     }
@@ -86,6 +95,8 @@ final class TeamsAutoStarter: ObservableObject {
     private let defaults: UserDefaults
     private var policy = TeamsAutoStartPolicy()
     private var loop: Task<Void, Never>?
+    /// The hub meeting the policy started; only that capture is ever stopped by it.
+    private var policyMeetingID: String?
 
     init(
         listener: MeetingListener,
@@ -100,11 +111,20 @@ final class TeamsAutoStarter: ObservableObject {
 
     /// One detection step: reads the signal and starts or stops the capture.
     func step() async {
+        if policyMeetingID != nil, listener.meetingID != policyMeetingID { policyMeetingID = nil }
+        // Off and nothing of ours to stop: Teams is not watched at all.
+        guard enabled || policyMeetingID != nil || policy.inMeeting else { return }
         let signal = await probe.sample()
         switch policy.decide(signal: signal, phase: listener.phase, enabled: enabled, now: listener.now()) {
-        case let .start(title): await listener.start(source: "teams", title: title)
-        case .stop: listener.stop()
-        case .none: break
+        case let .start(title):
+            guard listener.meetingID == nil else { return }
+            await listener.start(source: "teams", title: title)
+            policyMeetingID = listener.meetingID
+        case .stop:
+            if let ours = policyMeetingID, listener.meetingID == ours { listener.stop() }
+            policyMeetingID = nil
+        case .none:
+            break
         }
     }
 

@@ -60,5 +60,16 @@ final class TeamsMeetingDetectorTests: XCTestCase {
             ),
             .none
         )
+        // A Teams chat tab beside another call in the browser is not a Teams meeting (review P1).
+        XCTAssertEqual(
+            TeamsMeetingDetector.signal(
+                processes: [browser],
+                windows: [
+                    WindowTitle(bundleID: "com.google.Chrome", title: "Meet - Standup"),
+                    WindowTitle(bundleID: "com.google.Chrome", title: "Chat | Microsoft Teams")
+                ]
+            ),
+            .none
+        )
     }
 }

@@ -26,11 +26,12 @@ struct TeamsMeetingSignal: Equatable {
 ///
 /// - The Teams app (`com.microsoft.teams2`, or classic `com.microsoft.teams`, including their
 ///   helper processes) using audio input is in a call or meeting.
-/// - Teams on the web counts when the browser uses audio input and has a Microsoft Teams window.
+/// - Teams on the web counts when the browser uses audio input and has a Microsoft Teams window
+///   that names a meeting (a Teams chat tab beside another call is not a Teams meeting).
 enum TeamsMeetingDetector {
     static let teamsBundlePrefixes = ["com.microsoft.teams2", "com.microsoft.teams"]
     static let browserBundlePrefixes = [
-        "com.google.Chrome", "com.microsoft.edgemac", "com.apple.Safari", "com.apple.WebKit",
+        "com.google.Chrome", "com.microsoft.edgemac", "com.apple.Safari",
         "org.mozilla.firefox", "company.thebrowser.Browser", "com.brave.Browser"
     ]
     static let teamsTitleMarker = "Microsoft Teams"
@@ -50,10 +51,18 @@ enum TeamsMeetingDetector {
         if appInput {
             return TeamsMeetingSignal(inMeeting: true, title: meetingTitle(appWindows))
         }
-        if browserInput, !webWindows.isEmpty {
-            return TeamsMeetingSignal(inMeeting: true, title: meetingTitle(webWindows))
+        if browserInput, let title = meetingTitle(webWindows) {
+            return TeamsMeetingSignal(inMeeting: true, title: title)
         }
         return .none
+    }
+
+    /// Whether Teams or a browser uses audio input: only then are window titles worth reading.
+    static func mayBeInMeeting(_ processes: [AudioProcessState]) -> Bool {
+        processes.contains {
+            $0.isRunningInput
+                && (matches($0.bundleID, teamsBundlePrefixes) || matches($0.bundleID, browserBundlePrefixes))
+        }
     }
 
     /// The first window title that names a meeting, without the " | Microsoft Teams" suffix.
@@ -83,8 +92,8 @@ protocol TeamsMeetingProbe {
 struct LiveTeamsMeetingProbe: TeamsMeetingProbe {
     func sample() async -> TeamsMeetingSignal {
         let processes = Self.audioProcesses()
-        // Window titles are read only when Teams (or a browser) is using the microphone.
-        guard processes.contains(where: \.isRunningInput) else { return .none }
+        // Window titles are read only when Teams or a browser is using the microphone.
+        guard TeamsMeetingDetector.mayBeInMeeting(processes) else { return .none }
         let windows = await Self.windowTitles()
         return TeamsMeetingDetector.signal(processes: processes, windows: windows)
     }
@@ -137,7 +146,9 @@ struct LiveTeamsMeetingProbe: TeamsMeetingProbe {
     static func windowTitles() async -> [WindowTitle] {
         guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
         else { return [] }
-        return content.windows.compactMap { window in
+        // On-screen windows first, so a hidden pop-out never names the meeting.
+        let windows = content.windows.sorted { $0.isOnScreen && !$1.isOnScreen }
+        return windows.compactMap { window in
             guard let bundleID = window.owningApplication?.bundleIdentifier, let title = window.title,
                   !title.isEmpty
             else { return nil }

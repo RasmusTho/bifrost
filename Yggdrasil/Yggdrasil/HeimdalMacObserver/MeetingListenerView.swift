@@ -60,7 +60,12 @@ struct MeetingListenerView: View {
                 MeetingListenerControls(listener: listener)
                 Text(host.hotkeyNote).font(.caption).foregroundStyle(.secondary)
                 if let teams = host.teams {
-                    TeamsAutoStartToggle(teams: teams)
+                    if #available(macOS 14.2, *) {
+                        TeamsAutoStartToggle(teams: teams)
+                    } else {
+                        Text("Recording Teams meetings automatically needs macOS 14.2 or later.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             } else {
                 Text(host.startupError ?? "Meeting capture is unavailable.")
