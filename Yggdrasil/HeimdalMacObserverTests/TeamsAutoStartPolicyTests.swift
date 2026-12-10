@@ -171,7 +171,11 @@ final class TeamsAutoStartPolicyTests: XCTestCase {
     func testTheStarterDrivesTheListenerFromTheProbe() async throws {
         final class Probe: TeamsMeetingProbe {
             var signal = TeamsMeetingSignal.none
-            func sample() async -> TeamsMeetingSignal { signal }
+            var includedWeb = false
+            func sample(includeWeb: Bool) async -> TeamsMeetingSignal {
+                includedWeb = includeWeb
+                return signal
+            }
         }
         let hub = AcceptingMeetingHub()
         let source = SilentMeetingSource()
@@ -182,16 +186,21 @@ final class TeamsAutoStartPolicyTests: XCTestCase {
         let probe = Probe()
         let starter = TeamsAutoStarter(listener: listener, probe: probe, defaults: defaults)
         XCTAssertTrue(starter.enabled, "auto-start is on by default")
+        XCTAssertFalse(starter.includeWeb, "Teams in a browser is the owner's choice")
 
         probe.signal = TeamsMeetingSignal(inMeeting: true, title: "Orion weekly")
         await starter.step()
+        XCTAssertFalse(probe.includedWeb)
         XCTAssertEqual(listener.phase, .recording)
         XCTAssertEqual(hub.started.first?.source, "teams")
         XCTAssertEqual(hub.started.first?.title, "Orion weekly")
 
+        starter.includeWeb = true
+        XCTAssertTrue(defaults.bool(forKey: TeamsAutoStarter.webKey))
         probe.signal = .none
         clock = 1
         await starter.step()
+        XCTAssertTrue(probe.includedWeb)
         clock = 12
         await starter.step()
         XCTAssertFalse(source.running, "the meeting's end stopped the capture")

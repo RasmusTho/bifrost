@@ -32,7 +32,8 @@ struct TeamsMeetingSignal: Equatable {
 /// - The Teams app (`com.microsoft.teams2`, or classic `com.microsoft.teams`, including their
 ///   helper processes) using audio input is in a call or meeting.
 /// - Teams on the web counts when a browser uses audio input and that same browser has a Microsoft
-///   Teams window that names a meeting, with no other call service's window open in it.
+///   Teams window that names a meeting, with no other call service's window open in it. Titles
+///   cannot always tell whose call uses the microphone, so this only counts when asked for.
 enum TeamsMeetingDetector {
     static let teamsBundlePrefixes = ["com.microsoft.teams2", "com.microsoft.teams"]
     static let browserBundlePrefixes = [
@@ -46,15 +47,19 @@ enum TeamsMeetingDetector {
     ]
     /// Teams' own navigation windows, never a meeting's name.
     static let navigationTitles: Set<String> = [
-        "Chat", "Activity", "Calendar", "Teams", "Calls", "Files", "Microsoft Teams"
+        "Chat", "Activity", "Calendar", "Teams", "Calls", "Files", "Microsoft Teams",
+        "Chatt", "Aktivitet", "Kalender", "Team", "Samtal", "Filer"
     ]
 
-    static func signal(processes: [AudioProcessState], windows: [WindowTitle]) -> TeamsMeetingSignal {
+    static func signal(
+        processes: [AudioProcessState], windows: [WindowTitle], includeWeb: Bool
+    ) -> TeamsMeetingSignal {
         let inputs = processes.filter(\.isRunningInput).map(\.bundleID)
         if inputs.contains(where: { matches($0, teamsBundlePrefixes) }) {
             let appWindows = windows.filter { matches($0.bundleID, teamsBundlePrefixes) }
             return TeamsMeetingSignal(inMeeting: true, title: meetingTitle(appWindows))
         }
+        guard includeWeb else { return .none }
         // Only the browser that uses the microphone can be in the meeting.
         let web = browserBundlePrefixes
             .filter { browser in inputs.contains { matches($0, [browser]) } }
@@ -76,11 +81,12 @@ enum TeamsMeetingDetector {
         otherCallTitlePrefixes.contains { title.hasPrefix($0) } || title.hasSuffix(" - Zoom")
     }
 
-    /// Whether Teams or a browser uses audio input: only then are window titles worth reading.
-    static func mayBeInMeeting(_ processes: [AudioProcessState]) -> Bool {
+    /// Whether Teams (or, when included, a browser) uses audio input: only then are window titles
+    /// worth reading.
+    static func mayBeInMeeting(_ processes: [AudioProcessState], includeWeb: Bool) -> Bool {
         processes.contains {
-            $0.isRunningInput
-                && (matches($0.bundleID, teamsBundlePrefixes) || matches($0.bundleID, browserBundlePrefixes))
+            $0.isRunningInput && (matches($0.bundleID, teamsBundlePrefixes)
+                || (includeWeb && matches($0.bundleID, browserBundlePrefixes)))
         }
     }
 
@@ -91,7 +97,9 @@ enum TeamsMeetingDetector {
                 .components(separatedBy: "|")
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty && $0 != teamsTitleMarker }
-            if let first = parts.first, !navigationTitles.contains(first) {
+            // Unread counts come first: "(2) Chat".
+            let first = parts.first?.replacingOccurrences(of: #"^\(\d+\+?\)\s*"#, with: "", options: .regularExpression)
+            if let first, !first.isEmpty, first != teamsTitleMarker, !navigationTitles.contains(first) {
                 return String(first.prefix(200))
             }
         }
@@ -105,16 +113,17 @@ enum TeamsMeetingDetector {
 
 /// Reads the live signal: Core Audio process objects and ScreenCaptureKit window titles.
 protocol TeamsMeetingProbe {
-    func sample() async -> TeamsMeetingSignal
+    /// `includeWeb`: also look for Teams in a web browser.
+    func sample(includeWeb: Bool) async -> TeamsMeetingSignal
 }
 
 struct LiveTeamsMeetingProbe: TeamsMeetingProbe {
-    func sample() async -> TeamsMeetingSignal {
+    func sample(includeWeb: Bool) async -> TeamsMeetingSignal {
         let processes = Self.audioProcesses()
-        // Window titles are read only when Teams or a browser is using the microphone.
-        guard TeamsMeetingDetector.mayBeInMeeting(processes) else { return .none }
+        // Window titles are read only when what is being watched uses the microphone.
+        guard TeamsMeetingDetector.mayBeInMeeting(processes, includeWeb: includeWeb) else { return .none }
         let windows = await Self.windowTitles()
-        var signal = TeamsMeetingDetector.signal(processes: processes, windows: windows)
+        var signal = TeamsMeetingDetector.signal(processes: processes, windows: windows, includeWeb: includeWeb)
         signal.micActive = true
         return signal
     }

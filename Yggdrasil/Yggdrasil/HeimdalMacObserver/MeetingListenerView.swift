@@ -160,5 +160,10 @@ private struct TeamsAutoStartToggle: View {
     var body: some View {
         Toggle("Record Teams meetings automatically", isOn: $teams.enabled)
             .accessibilityIdentifier("TeamsAutoStart")
+        Toggle("Also record Teams in a web browser", isOn: $teams.includeWeb)
+            .disabled(!teams.enabled)
+            .accessibilityIdentifier("TeamsAutoStartWeb")
+        Text("Another call in the same browser can be mistaken for a Teams meeting and recorded.")
+            .font(.caption).foregroundStyle(.secondary)
     }
 }

@@ -129,9 +129,15 @@ struct TeamsAutoStartPolicy {
 @MainActor
 final class TeamsAutoStarter: ObservableObject {
     static let enabledKey = "HeimdalTeamsAutoStart"
+    static let webKey = "HeimdalTeamsAutoStartWeb"
 
     @Published var enabled: Bool {
         didSet { defaults.set(enabled, forKey: Self.enabledKey) }
+    }
+    /// Also watch Teams in a web browser. Off by default: another call in the same browser can be
+    /// taken for a Teams meeting, so the owner chooses it knowingly.
+    @Published var includeWeb: Bool {
+        didSet { defaults.set(includeWeb, forKey: Self.webKey) }
     }
 
     private let listener: MeetingListener
@@ -151,6 +157,7 @@ final class TeamsAutoStarter: ObservableObject {
         self.probe = probe
         self.defaults = defaults
         enabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
+        includeWeb = defaults.bool(forKey: Self.webKey)
     }
 
     /// One detection step: reads the signal and starts or stops the capture.
@@ -158,7 +165,7 @@ final class TeamsAutoStarter: ObservableObject {
         if policyMeetingID != nil, listener.meetingID != policyMeetingID { policyMeetingID = nil }
         // Off and nothing of ours to stop: Teams is not watched at all.
         guard enabled || policyMeetingID != nil || policy.inMeeting else { return }
-        let signal = await probe.sample()
+        let signal = await probe.sample(includeWeb: includeWeb)
         switch policy.decide(signal: signal, phase: listener.phase, enabled: enabled, now: listener.now()) {
         case let .start(title):
             guard listener.meetingID == nil else { return }
