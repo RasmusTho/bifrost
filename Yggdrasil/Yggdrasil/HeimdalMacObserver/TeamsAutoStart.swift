@@ -20,9 +20,12 @@ struct TeamsAutoStartPolicy {
     let retrySeconds: Double
     /// Starts tried per meeting; a start that keeps failing is not retried forever.
     let maxAttempts = 3
+    /// How long Teams merely being open keeps a web meeting going without a named meeting window.
+    let maxSustainSeconds: Double = 120
 
     private(set) var inMeeting = false
     private var lastSeenAt: Double?
+    private var lastNamedAt: Double?
     private var startedByPolicy = false
     private var attemptedAt: Double?
     private var attempts = 0
@@ -70,7 +73,8 @@ struct TeamsAutoStartPolicy {
         if signal.inMeeting {
             if !inMeeting { self = Self(debounceSeconds: debounceSeconds, retrySeconds: retrySeconds, meeting: true) }
             lastSeenAt = now
-        } else if inMeeting, signal.sustains {
+            lastNamedAt = now
+        } else if inMeeting, signal.sustains, let named = lastNamedAt, now - named < maxSustainSeconds {
             lastSeenAt = now
         } else if inMeeting, let seen = lastSeenAt, now - seen >= debounceSeconds {
             let stop = startedByPolicy && capturing

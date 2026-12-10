@@ -60,17 +60,25 @@ final class TeamsMeetingDetectorTests: XCTestCase {
             ),
             .none
         )
-        // A Teams chat tab beside another call in the browser does not start a Teams meeting (review
-        // P1); it only keeps one going that a named meeting window started.
+        // A Teams chat tab never starts a meeting; it only keeps one going that a named meeting
+        // window started.
+        XCTAssertEqual(
+            TeamsMeetingDetector.signal(
+                processes: [browser],
+                windows: [WindowTitle(bundleID: "com.google.Chrome", title: "Chat | Microsoft Teams")]
+            ),
+            TeamsMeetingSignal(inMeeting: false, title: nil, sustains: true)
+        )
+        // Another call service open in the browser: Teams being open keeps nothing going.
         XCTAssertEqual(
             TeamsMeetingDetector.signal(
                 processes: [browser],
                 windows: [
-                    WindowTitle(bundleID: "com.google.Chrome", title: "Meet - Standup"),
-                    WindowTitle(bundleID: "com.google.Chrome", title: "Chat | Microsoft Teams")
+                    WindowTitle(bundleID: "com.google.Chrome", title: "Meet - abc-defg-hij"),
+                    WindowTitle(bundleID: "com.google.Chrome", title: "Calendar | Microsoft Teams")
                 ]
             ),
-            TeamsMeetingSignal(inMeeting: false, title: nil, sustains: true)
+            .none
         )
     }
 }

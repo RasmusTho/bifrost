@@ -38,6 +38,8 @@ enum TeamsMeetingDetector {
         "org.mozilla.firefox", "company.thebrowser.Browser", "com.brave.Browser"
     ]
     static let teamsTitleMarker = "Microsoft Teams"
+    /// Browser windows of other call services: while one is open, Teams never sustains a meeting.
+    static let otherCallTitleMarkers = ["Meet - ", "Google Meet", "Zoom", "Webex", "Whereby", "Jitsi"]
     /// Teams' own navigation windows, never a meeting's name.
     static let navigationTitles: Set<String> = [
         "Chat", "Activity", "Calendar", "Teams", "Calls", "Files", "Microsoft Teams"
@@ -57,7 +59,12 @@ enum TeamsMeetingDetector {
         if browserInput, let title = meetingTitle(webWindows) {
             return TeamsMeetingSignal(inMeeting: true, title: title)
         }
-        if browserInput, !webWindows.isEmpty {
+        let otherCall = windows.contains { window in
+            matches(window.bundleID, browserBundlePrefixes)
+                && !window.title.contains(teamsTitleMarker)
+                && otherCallTitleMarkers.contains { window.title.contains($0) }
+        }
+        if browserInput, !webWindows.isEmpty, !otherCall {
             return TeamsMeetingSignal(inMeeting: false, title: nil, sustains: true)
         }
         return .none
