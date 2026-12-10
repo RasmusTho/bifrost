@@ -1,0 +1,93 @@
+import XCTest
+@testable import HeimdalMacObserver
+
+final class TeamsAutoStartPolicyTests: XCTestCase {
+    private let meeting = TeamsMeetingSignal(inMeeting: true, title: "Orion weekly")
+    private let start = TeamsAutoStartPolicy.Decision.start(title: "Orion weekly")
+
+    func testAMeetingStartsACaptureAndItsEndStopsItAfterTheDebounce() {
+        var policy = TeamsAutoStartPolicy(debounceSeconds: 10)
+        XCTAssertEqual(policy.decide(signal: .none, phase: .idle, enabled: true, now: 0), .none)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 1), start)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .recording, enabled: true, now: 3), .none)
+        // Teams briefly releases the microphone: no stop inside the debounce.
+        XCTAssertEqual(policy.decide(signal: .none, phase: .recording, enabled: true, now: 8), .none)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .recording, enabled: true, now: 9), .none)
+        XCTAssertEqual(policy.decide(signal: .none, phase: .recording, enabled: true, now: 15), .none)
+        XCTAssertEqual(policy.decide(signal: .none, phase: .recording, enabled: true, now: 19), .stop)
+        XCTAssertEqual(policy.decide(signal: .none, phase: .finishing, enabled: true, now: 21), .none)
+    }
+
+    func testAManualStopIsRespectedUntilTheMeetingEnds() {
+        var policy = TeamsAutoStartPolicy(debounceSeconds: 10)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 0), start)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .recording, enabled: true, now: 2), .none)
+        // The user stops from the pill; the meeting goes on.
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .finishing, enabled: true, now: 4), .none)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 6), .none)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 60), .none)
+        // The meeting ends, nothing to stop; the next meeting starts again.
+        XCTAssertEqual(policy.decide(signal: .none, phase: .idle, enabled: true, now: 70), .none)
+        XCTAssertEqual(policy.decide(signal: .none, phase: .idle, enabled: true, now: 80), .none)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 90), start)
+    }
+
+    func testTheSettingDisablesAutoStartAndAUserStartIsNeverStopped() {
+        var off = TeamsAutoStartPolicy(debounceSeconds: 10)
+        XCTAssertEqual(off.decide(signal: meeting, phase: .idle, enabled: false, now: 0), .none)
+        XCTAssertEqual(off.decide(signal: meeting, phase: .idle, enabled: false, now: 5), .none)
+
+        var userStarted = TeamsAutoStartPolicy(debounceSeconds: 10)
+        XCTAssertEqual(userStarted.decide(signal: meeting, phase: .recording, enabled: true, now: 0), .none)
+        XCTAssertEqual(userStarted.decide(signal: .none, phase: .recording, enabled: true, now: 1), .none)
+        XCTAssertEqual(userStarted.decide(signal: .none, phase: .recording, enabled: true, now: 20), .none)
+    }
+
+    func testARefusedNoticeIsNotRetriedAndAHubFailureIsRetriedSlowly() {
+        var notice = TeamsAutoStartPolicy(debounceSeconds: 10, retrySeconds: 30)
+        XCTAssertEqual(notice.decide(signal: meeting, phase: .idle, enabled: true, now: 0), start)
+        XCTAssertEqual(notice.decide(signal: meeting, phase: .needsNotice, enabled: true, now: 2), .none)
+        XCTAssertEqual(notice.decide(signal: meeting, phase: .needsNotice, enabled: true, now: 100), .none)
+
+        var offline = TeamsAutoStartPolicy(debounceSeconds: 10, retrySeconds: 30)
+        XCTAssertEqual(offline.decide(signal: meeting, phase: .idle, enabled: true, now: 0), start)
+        XCTAssertEqual(offline.decide(signal: meeting, phase: .failed("offline"), enabled: true, now: 2), .none)
+        XCTAssertEqual(
+            offline.decide(signal: meeting, phase: .failed("offline"), enabled: true, now: 31),
+            start
+        )
+    }
+
+    @MainActor
+    func testTheStarterDrivesTheListenerFromTheProbe() async throws {
+        final class Probe: TeamsMeetingProbe {
+            var signal = TeamsMeetingSignal.none
+            func sample() async -> TeamsMeetingSignal { signal }
+        }
+        let hub = AcceptingMeetingHub()
+        let source = SilentMeetingSource()
+        var clock = 0.0
+        let (listener, directory) = try makeTestListener(hub: hub, source: source) { clock }
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "teams-\(UUID().uuidString)"))
+        let probe = Probe()
+        let starter = TeamsAutoStarter(listener: listener, probe: probe, defaults: defaults)
+        XCTAssertTrue(starter.enabled, "auto-start is on by default")
+
+        probe.signal = TeamsMeetingSignal(inMeeting: true, title: "Orion weekly")
+        await starter.step()
+        XCTAssertEqual(listener.phase, .recording)
+        XCTAssertEqual(hub.started.first?.source, "teams")
+        XCTAssertEqual(hub.started.first?.title, "Orion weekly")
+
+        probe.signal = .none
+        clock = 1
+        await starter.step()
+        clock = 12
+        await starter.step()
+        XCTAssertFalse(source.running, "the meeting's end stopped the capture")
+
+        starter.enabled = false
+        XCTAssertEqual(defaults.object(forKey: TeamsAutoStarter.enabledKey) as? Bool, false)
+    }
+}

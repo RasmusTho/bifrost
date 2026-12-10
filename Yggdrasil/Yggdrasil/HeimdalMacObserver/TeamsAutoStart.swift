@@ -1,0 +1,120 @@
+import Foundation
+
+/// Decides when a Teams meeting starts or stops meeting capture.
+///
+/// - A Teams meeting starts a capture (source `teams`, the meeting window title as default title)
+///   when the listener is idle and auto-start is on; the hub's notice gate still applies, and a
+///   start refused for the notice is not retried.
+/// - When Teams has not used the microphone for `debounceSeconds`, a capture this policy started
+///   is stopped. A capture the user started is never stopped by the policy.
+/// - Any stop during a meeting (the pill, the hotkey, the window, or the hub) is respected: no
+///   restart until that meeting ends.
+struct TeamsAutoStartPolicy {
+    enum Decision: Equatable {
+        case start(title: String)
+        case stop
+        case none
+    }
+
+    let debounceSeconds: Double
+    let retrySeconds: Double
+
+    private(set) var inMeeting = false
+    private var lastSeenAt: Double?
+    private var startedByPolicy = false
+    private var attemptedAt: Double?
+    private var suppressed = false
+    private var wasCapturing = false
+
+    init(debounceSeconds: Double = 10, retrySeconds: Double = 30) {
+        self.debounceSeconds = debounceSeconds
+        self.retrySeconds = retrySeconds
+    }
+
+    mutating func decide(
+        signal: TeamsMeetingSignal, phase: MeetingListenerPhase, enabled: Bool, now: Double
+    ) -> Decision {
+        let capturing = phase == .recording || phase == .paused
+        defer { wasCapturing = capturing }
+
+        if signal.inMeeting {
+            if !inMeeting { self = Self(debounceSeconds: debounceSeconds, retrySeconds: retrySeconds, meeting: true) }
+            lastSeenAt = now
+        } else if inMeeting {
+            guard let seen = lastSeenAt, now - seen >= debounceSeconds else { return .none }
+            let stop = startedByPolicy && capturing
+            self = Self(debounceSeconds: debounceSeconds, retrySeconds: retrySeconds, meeting: false)
+            return stop ? .stop : .none
+        } else {
+            return .none
+        }
+
+        if wasCapturing, !capturing { suppressed = true }  // stopped during the meeting: respect it
+        guard enabled, !suppressed, !capturing else { return .none }
+        switch phase {
+        case .idle where attemptedAt == nil:
+            break
+        case .failed:
+            // Only a start of ours that failed (hub unreachable) is retried, and not too often.
+            guard let attempted = attemptedAt, now - attempted >= retrySeconds else { return .none }
+        default:
+            return .none
+        }
+        attemptedAt = now
+        startedByPolicy = true
+        return .start(title: signal.title ?? "")
+    }
+
+    private init(debounceSeconds: Double, retrySeconds: Double, meeting: Bool) {
+        self.debounceSeconds = debounceSeconds
+        self.retrySeconds = retrySeconds
+        inMeeting = meeting
+    }
+}
+
+/// Runs the policy against the live Teams signal and the meeting listener, about every 2 s.
+@MainActor
+final class TeamsAutoStarter: ObservableObject {
+    static let enabledKey = "HeimdalTeamsAutoStart"
+
+    @Published var enabled: Bool {
+        didSet { defaults.set(enabled, forKey: Self.enabledKey) }
+    }
+
+    private let listener: MeetingListener
+    private let probe: TeamsMeetingProbe
+    private let defaults: UserDefaults
+    private var policy = TeamsAutoStartPolicy()
+    private var loop: Task<Void, Never>?
+
+    init(
+        listener: MeetingListener,
+        probe: TeamsMeetingProbe = LiveTeamsMeetingProbe(),
+        defaults: UserDefaults = .standard
+    ) {
+        self.listener = listener
+        self.probe = probe
+        self.defaults = defaults
+        enabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
+    }
+
+    /// One detection step: reads the signal and starts or stops the capture.
+    func step() async {
+        let signal = await probe.sample()
+        switch policy.decide(signal: signal, phase: listener.phase, enabled: enabled, now: listener.now()) {
+        case let .start(title): await listener.start(source: "teams", title: title)
+        case .stop: listener.stop()
+        case .none: break
+        }
+    }
+
+    func start() {
+        guard loop == nil else { return }
+        loop = Task { @MainActor [weak self] in
+            while !Task.isCancelled, let self {
+                await self.step()
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+    }
+}
