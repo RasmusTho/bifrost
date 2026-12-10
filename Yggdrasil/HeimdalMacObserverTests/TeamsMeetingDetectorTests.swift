@@ -81,4 +81,27 @@ final class TeamsMeetingDetectorTests: XCTestCase {
             .none
         )
     }
+
+    func testACallInOneBrowserIsNotATeamsMeetingNamedInAnother() {
+        let chromeCall = AudioProcessState(bundleID: "com.google.Chrome.helper", isRunningInput: true)
+        let teams = WindowTitle(bundleID: "com.apple.Safari", title: "Design review | Microsoft Teams")
+        XCTAssertEqual(
+            TeamsMeetingDetector.signal(processes: [chromeCall], windows: [teams]),
+            .none,
+            "only the browser using the microphone can be in the Teams meeting"
+        )
+    }
+
+    func testANamedTeamsWindowBesideAnotherCallInTheSameBrowserIsNoMeeting() {
+        let chrome = AudioProcessState(bundleID: "com.google.Chrome.helper", isRunningInput: true)
+        let teams = WindowTitle(bundleID: "com.google.Chrome", title: "Design review | Microsoft Teams")
+        let meet = WindowTitle(bundleID: "com.google.Chrome", title: "Meet - abc-defg-hij")
+        XCTAssertEqual(TeamsMeetingDetector.signal(processes: [chrome], windows: [teams, meet]), .none)
+        // An article about another call service is no call.
+        let article = WindowTitle(bundleID: "com.google.Chrome", title: "How Zoom grew up")
+        XCTAssertEqual(
+            TeamsMeetingDetector.signal(processes: [chrome], windows: [teams, article]),
+            TeamsMeetingSignal(inMeeting: true, title: "Design review")
+        )
+    }
 }

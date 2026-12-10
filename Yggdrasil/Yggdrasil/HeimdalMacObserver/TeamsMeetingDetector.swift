@@ -31,8 +31,8 @@ struct TeamsMeetingSignal: Equatable {
 ///
 /// - The Teams app (`com.microsoft.teams2`, or classic `com.microsoft.teams`, including their
 ///   helper processes) using audio input is in a call or meeting.
-/// - Teams on the web counts when the browser uses audio input and has a Microsoft Teams window
-///   that names a meeting (a Teams chat tab beside another call is not a Teams meeting).
+/// - Teams on the web counts when a browser uses audio input and that same browser has a Microsoft
+///   Teams window that names a meeting, with no other call service's window open in it.
 enum TeamsMeetingDetector {
     static let teamsBundlePrefixes = ["com.microsoft.teams2", "com.microsoft.teams"]
     static let browserBundlePrefixes = [
@@ -40,8 +40,10 @@ enum TeamsMeetingDetector {
         "org.mozilla.firefox", "company.thebrowser.Browser", "com.brave.Browser"
     ]
     static let teamsTitleMarker = "Microsoft Teams"
-    /// Browser windows of other call services: while one is open, Teams never sustains a meeting.
-    static let otherCallTitleMarkers = ["Meet - ", "Google Meet", "Zoom", "Webex", "Whereby", "Jitsi"]
+    /// How other call services title their browser windows.
+    static let otherCallTitlePrefixes = [
+        "Meet - ", "Meet – ", "Google Meet", "Zoom", "Webex", "Cisco Webex", "Whereby", "Jitsi Meet"
+    ]
     /// Teams' own navigation windows, never a meeting's name.
     static let navigationTitles: Set<String> = [
         "Chat", "Activity", "Calendar", "Teams", "Calls", "Files", "Microsoft Teams"
@@ -49,27 +51,29 @@ enum TeamsMeetingDetector {
 
     static func signal(processes: [AudioProcessState], windows: [WindowTitle]) -> TeamsMeetingSignal {
         let inputs = processes.filter(\.isRunningInput).map(\.bundleID)
-        let appInput = inputs.contains { matches($0, teamsBundlePrefixes) }
-        let browserInput = inputs.contains { matches($0, browserBundlePrefixes) }
-        let appWindows = windows.filter { matches($0.bundleID, teamsBundlePrefixes) }
-        let webWindows = windows.filter {
-            matches($0.bundleID, browserBundlePrefixes) && $0.title.contains(teamsTitleMarker)
-        }
-        if appInput {
+        if inputs.contains(where: { matches($0, teamsBundlePrefixes) }) {
+            let appWindows = windows.filter { matches($0.bundleID, teamsBundlePrefixes) }
             return TeamsMeetingSignal(inMeeting: true, title: meetingTitle(appWindows))
         }
-        if browserInput, let title = meetingTitle(webWindows) {
-            return TeamsMeetingSignal(inMeeting: true, title: title)
-        }
-        let otherCall = windows.contains { window in
-            matches(window.bundleID, browserBundlePrefixes)
-                && !window.title.contains(teamsTitleMarker)
-                && otherCallTitleMarkers.contains { window.title.contains($0) }
-        }
-        if browserInput, !webWindows.isEmpty, !otherCall {
-            return TeamsMeetingSignal(inMeeting: false, title: nil, sustains: true)
-        }
-        return .none
+        // Only the browser that uses the microphone can be in the meeting.
+        let web = browserBundlePrefixes
+            .filter { browser in inputs.contains { matches($0, [browser]) } }
+            .map { browser in webSignal(windows.filter { matches($0.bundleID, [browser]) }) }
+        return web.first(where: \.inMeeting) ?? web.first(where: \.sustains) ?? .none
+    }
+
+    /// What one microphone-using browser's windows say. Beside another call service's window the
+    /// microphone may belong to that call, so Teams is not assumed.
+    private static func webSignal(_ windows: [WindowTitle]) -> TeamsMeetingSignal {
+        let teams = windows.filter { $0.title.contains(teamsTitleMarker) }
+        let others = windows.filter { !$0.title.contains(teamsTitleMarker) }
+        guard !teams.isEmpty, !others.contains(where: { isOtherCall($0.title) }) else { return .none }
+        if let title = meetingTitle(teams) { return TeamsMeetingSignal(inMeeting: true, title: title) }
+        return TeamsMeetingSignal(inMeeting: false, title: nil, sustains: true)
+    }
+
+    private static func isOtherCall(_ title: String) -> Bool {
+        otherCallTitlePrefixes.contains { title.hasPrefix($0) } || title.hasSuffix(" - Zoom")
     }
 
     /// Whether Teams or a browser uses audio input: only then are window titles worth reading.

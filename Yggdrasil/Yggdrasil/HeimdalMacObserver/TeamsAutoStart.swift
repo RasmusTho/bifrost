@@ -63,21 +63,25 @@ struct TeamsAutoStartPolicy {
         }
         guard inMeeting else { return .none }
 
-        guard signal.inMeeting, enabled, !heldByUser, !capturing else { return .none }
-        switch phase {
-        case .idle where attemptedAt == nil:
-            break
-        case .failed:
-            // Only a start of ours that failed is retried, not too often and not forever.
-            guard let attempted = attemptedAt, now - attempted >= retrySeconds, attempts < maxAttempts
-            else { return .none }
-        default:
-            return .none
-        }
+        guard signal.inMeeting, enabled, !heldByUser, !capturing, mayAttempt(phase, now: now) else { return .none }
         attemptedAt = now
         attempts += 1
         startedByPolicy = true
         return .start(title: signal.title ?? "")
+    }
+
+    /// Each meeting gets a first attempt, even if the listener still shows an earlier failure; a
+    /// failed attempt is retried, not too often and not forever.
+    private func mayAttempt(_ phase: MeetingListenerPhase, now: Double) -> Bool {
+        switch phase {
+        case .idle:
+            return attemptedAt == nil
+        case .failed:
+            guard let attempted = attemptedAt else { return true }
+            return now - attempted >= retrySeconds && attempts < maxAttempts
+        default:
+            return false
+        }
     }
 
     /// A user's stop is lifted only once Teams and the browsers have left the microphone alone.

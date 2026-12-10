@@ -122,6 +122,17 @@ final class TeamsAutoStartPolicyTests: XCTestCase {
         XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 20), start)
     }
 
+    func testAFailedMeetingDoesNotBlockTheNextOne() {
+        // The listener stays failed until a new start; the next meeting must still start.
+        var policy = TeamsAutoStartPolicy(debounceSeconds: 10, retrySeconds: 30)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 0), start)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .failed("x"), enabled: true, now: 2), .none)
+        XCTAssertEqual(policy.decide(signal: .none, phase: .failed("x"), enabled: true, now: 4), .none)
+        XCTAssertEqual(policy.decide(signal: .none, phase: .failed("x"), enabled: true, now: 20), .none)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .failed("x"), enabled: true, now: 60), start)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .failed("x"), enabled: true, now: 62), .none)
+    }
+
     func testAStartThatKeepsFailingIsTriedAtMostThreeTimes() {
         var policy = TeamsAutoStartPolicy(debounceSeconds: 10, retrySeconds: 30)
         XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 0), start)
