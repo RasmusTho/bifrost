@@ -74,6 +74,8 @@ final class MeetingListener: ObservableObject {
     @Published private(set) var refusedItems = 0
     /// Meetings whose audio stays on this Mac until the hub confirms the transcript was saved.
     @Published private(set) var keptMeetings: [String] = []
+    /// Host-clock seconds when the current meeting started, for the elapsed time on the pill.
+    @Published private(set) var startedAt: Double?
 
     let deviceID: String
     private let hub: MeetingHubAPI
@@ -147,6 +149,7 @@ final class MeetingListener: ObservableObject {
             nextSeq = 1
             mixer = MeetingMixer(segmentSeconds: segmentSeconds)
             try startSource()
+            startedAt = clock()
             phase = .recording
             lastHubProblem = nil
         } catch {
@@ -196,6 +199,9 @@ final class MeetingListener: ObservableObject {
         }
         await sendPending()
     }
+
+    /// The listener's clock, so the elapsed time uses the same time base as `startedAt`.
+    func now() -> Double { clock() }
 
     // MARK: - Sending
 
@@ -293,6 +299,7 @@ final class MeetingListener: ObservableObject {
         let current = meetingID
         guard let id = current ?? outbox.openMeeting else { return }
         meetingID = nil
+        startedAt = nil
         // The stop carries the last segment number of the meeting being captured here, so the hub
         // reports audio lost before it as missing. Forget the meeting as open only once its stop is
         // safely queued; otherwise the next launch closes it.

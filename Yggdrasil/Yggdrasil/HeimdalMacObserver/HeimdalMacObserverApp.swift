@@ -112,7 +112,7 @@ struct HeimdalMacObserverApp: App {
                 MeetingListenerView(host: meetings)
             }
             .task { await runtime.start() }
-            .task { await meetings.run() }
+            .task { meetings.start() }
         }
     }
 }

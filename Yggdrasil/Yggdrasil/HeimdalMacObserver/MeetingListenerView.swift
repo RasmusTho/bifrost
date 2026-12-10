@@ -17,12 +17,29 @@ final class MeetingListenerHost: ObservableObject {
         }
     }
 
-    func run() async {
-        guard let listener else { return }
-        await listener.refreshNotice()
-        while !Task.isCancelled {
-            await listener.tick()
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
+    /// How to start or stop a meeting from any app, or why the shortcut is unavailable.
+    @Published private(set) var hotkeyNote = ""
+    private var pill: MeetingPillController?
+    private var hotkey: MeetingGlobalHotkey?
+    private var loop: Task<Void, Never>?
+
+    /// Starts the tick loop, the pill and the hotkey once, for the app's lifetime: closing a window
+    /// does not stop them while a meeting can still be recording.
+    func start() {
+        guard loop == nil, let listener else { return }
+        pill = MeetingPillController(listener: listener)
+        let hotkey = MeetingGlobalHotkey { Task { await MeetingHotkeyAction.perform(on: listener) } }
+        let shortcut = MeetingHotkeyShortcut.stored()
+        hotkeyNote = hotkey.register(shortcut)
+            ? "Press \(shortcut.displayName) in any app to start or stop a meeting."
+            : "Another app already uses \(shortcut.displayName); start meetings here instead."
+        self.hotkey = hotkey
+        loop = Task { @MainActor in
+            await listener.refreshNotice()
+            while !Task.isCancelled {
+                await listener.tick()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
         }
     }
 }
@@ -36,6 +53,7 @@ struct MeetingListenerView: View {
             Text("Meeting capture").font(.headline)
             if let listener = host.listener {
                 MeetingListenerControls(listener: listener)
+                Text(host.hotkeyNote).font(.caption).foregroundStyle(.secondary)
             } else {
                 Text(host.startupError ?? "Meeting capture is unavailable.")
                     .foregroundStyle(.secondary)
