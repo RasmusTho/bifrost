@@ -26,14 +26,14 @@ struct TeamsAutoStartPolicy {
     private(set) var inMeeting = false
     private var lastSeenAt: Double?
     private var lastNamedAt: Double?
-    /// A stop the user made survives a meeting the two-minute cap ended while Teams stayed open;
-    /// it clears only once the browser or Teams is quiet.
-    private var carriedSuppression = false
     private var startedByPolicy = false
     private var attemptedAt: Double?
     private var attempts = 0
-    private var suppressed = false
     private var wasCapturing = false
+    /// The user stopped a capture during a meeting. It holds, across however the meeting is tracked,
+    /// until neither Teams nor a browser has used the microphone for `debounceSeconds`.
+    private var heldByUser = false
+    private var micOffSince: Double?
 
     init(debounceSeconds: Double = 10, retrySeconds: Double = 30) {
         self.debounceSeconds = debounceSeconds
@@ -46,15 +46,16 @@ struct TeamsAutoStartPolicy {
         let capturing = phase == .recording || phase == .paused
         defer { wasCapturing = capturing }
 
+        followMicrophone(signal, now: now)
         if let ended = track(signal: signal, capturing: capturing, now: now) { return ended }
         guard inMeeting else { return .none }
 
         if wasCapturing, !capturing {
             // Stopped during the meeting: respect it, and a capture started later is not ours.
-            suppressed = true
+            heldByUser = true
             startedByPolicy = false
         }
-        guard signal.inMeeting, enabled, !suppressed, !capturing else { return .none }
+        guard signal.inMeeting, enabled, !heldByUser, !capturing else { return .none }
         switch phase {
         case .idle where attemptedAt == nil:
             break
@@ -71,34 +72,40 @@ struct TeamsAutoStartPolicy {
         return .start(title: signal.title ?? "")
     }
 
+    /// A user's stop is lifted only once Teams and the browsers have left the microphone alone.
+    private mutating func followMicrophone(_ signal: TeamsMeetingSignal, now: Double) {
+        if signal.micActive || signal.inMeeting || signal.sustains {
+            micOffSince = nil
+            return
+        }
+        let off = micOffSince ?? now
+        micOffSince = off
+        if now - off >= debounceSeconds { heldByUser = false }
+    }
+
     /// Follows the meeting; returns the decision when it has just ended.
     private mutating func track(signal: TeamsMeetingSignal, capturing: Bool, now: Double) -> Decision? {
         if signal.inMeeting {
-            if !inMeeting {
-                let carried = carriedSuppression
-                self = Self(debounceSeconds: debounceSeconds, retrySeconds: retrySeconds, meeting: true)
-                suppressed = carried
-            }
+            if !inMeeting { resetMeeting(inMeeting: true) }
             lastSeenAt = now
             lastNamedAt = now
         } else if inMeeting, signal.sustains, let named = lastNamedAt, now - named < maxSustainSeconds {
             lastSeenAt = now
         } else if inMeeting, let seen = lastSeenAt, now - seen >= debounceSeconds {
             let stop = startedByPolicy && capturing
-            let carry = suppressed && signal.sustains
-            self = Self(debounceSeconds: debounceSeconds, retrySeconds: retrySeconds, meeting: false)
-            carriedSuppression = carry
+            resetMeeting(inMeeting: false)
             return stop ? .stop : Decision.none
-        } else if !inMeeting, !signal.sustains {
-            carriedSuppression = false
         }
         return nil
     }
 
-    private init(debounceSeconds: Double, retrySeconds: Double, meeting: Bool) {
-        self.debounceSeconds = debounceSeconds
-        self.retrySeconds = retrySeconds
-        inMeeting = meeting
+    private mutating func resetMeeting(inMeeting: Bool) {
+        self.inMeeting = inMeeting
+        lastSeenAt = nil
+        lastNamedAt = nil
+        startedByPolicy = false
+        attemptedAt = nil
+        attempts = 0
     }
 }
 

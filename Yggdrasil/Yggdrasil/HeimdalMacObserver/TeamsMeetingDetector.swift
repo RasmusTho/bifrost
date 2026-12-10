@@ -21,6 +21,8 @@ struct TeamsMeetingSignal: Equatable {
     /// Not enough to start a meeting, but keeps a running one going: the browser still uses the
     /// microphone and Teams is still open (the user looked at Chat or Calendar mid-meeting).
     var sustains = false
+    /// Teams or a browser is using the microphone, whatever the window titles say.
+    var micActive = false
 
     static let none = TeamsMeetingSignal(inMeeting: false, title: nil)
 }
@@ -108,7 +110,9 @@ struct LiveTeamsMeetingProbe: TeamsMeetingProbe {
         // Window titles are read only when Teams or a browser is using the microphone.
         guard TeamsMeetingDetector.mayBeInMeeting(processes) else { return .none }
         let windows = await Self.windowTitles()
-        return TeamsMeetingDetector.signal(processes: processes, windows: windows)
+        var signal = TeamsMeetingDetector.signal(processes: processes, windows: windows)
+        signal.micActive = true
+        return signal
     }
 
     static func audioProcesses() -> [AudioProcessState] {

@@ -76,8 +76,21 @@ final class TeamsAutoStartPolicyTests: XCTestCase {
         XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 202), .none, "no restart")
         // Only once the browser is quiet does the next meeting start again.
         XCTAssertEqual(policy.decide(signal: .none, phase: .idle, enabled: true, now: 220), .none)
-        XCTAssertEqual(policy.decide(signal: .none, phase: .idle, enabled: true, now: 222), .none)
-        XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 230), start)
+        XCTAssertEqual(policy.decide(signal: .none, phase: .idle, enabled: true, now: 231), .none)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 240), start)
+    }
+
+    func testAManualStopHoldsWhileTheMicIsOnInAnUnnamedTab() {
+        // The user stops, then reads mail in the same browser window; the meeting keeps the mic.
+        let elsewhere = TeamsMeetingSignal(inMeeting: false, title: nil, micActive: true)
+        var policy = TeamsAutoStartPolicy(debounceSeconds: 10)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 0), start)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .recording, enabled: true, now: 2), .none)
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 4), .none)  // stopped
+        for second in stride(from: 6.0, through: 300, by: 2) {
+            XCTAssertEqual(policy.decide(signal: elsewhere, phase: .idle, enabled: true, now: second), .none)
+        }
+        XCTAssertEqual(policy.decide(signal: meeting, phase: .idle, enabled: true, now: 302), .none, "no restart")
     }
 
     func testAStartThatKeepsFailingIsTriedAtMostThreeTimes() {
