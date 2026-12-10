@@ -17,8 +17,15 @@ final class MeetingListenerHost: ObservableObject {
         }
     }
 
+    private var pill: MeetingPillController?
+    private var hotkey: MeetingGlobalHotkey?
+
     func run() async {
         guard let listener else { return }
+        pill = MeetingPillController(listener: listener)
+        let hotkey = MeetingGlobalHotkey { Task { await MeetingHotkeyAction.perform(on: listener) } }
+        hotkey.register(MeetingHotkeyShortcut.stored())
+        self.hotkey = hotkey
         await listener.refreshNotice()
         while !Task.isCancelled {
             await listener.tick()
@@ -76,6 +83,7 @@ private struct MeetingListenerControls: View {
                     .disabled(listener.notice?.acknowledged != true)
                 }
             }
+            Text("⌃⌥M starts or stops a meeting from any app.").font(.caption).foregroundStyle(.secondary)
             if listener.pendingItems > 0 {
                 Text("\(listener.pendingItems) items waiting for the hub.").foregroundStyle(.secondary)
             }

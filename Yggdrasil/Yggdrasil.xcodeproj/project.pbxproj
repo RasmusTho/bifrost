@@ -117,6 +117,11 @@
 		F67000060000000000000006 /* ScreenCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = F67000160000000000000006 /* ScreenCapture.swift */; };
 		F67000070000000000000007 /* ScreenObserverCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F67000170000000000000007 /* ScreenObserverCoordinator.swift */; };
 		F67000080000000000000008 /* ScreenControlAPITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F67000180000000000000008 /* ScreenControlAPITests.swift */; };
+		F68000200000000000000020 /* MeetingPill.swift in Sources */ = {isa = PBXBuildFile; fileRef = F68001200000000000000020 /* MeetingPill.swift */; };
+		F68000210000000000000021 /* MeetingHotkey.swift in Sources */ = {isa = PBXBuildFile; fileRef = F68001210000000000000021 /* MeetingHotkey.swift */; };
+		F68000220000000000000022 /* MeetingTestFakes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F68001220000000000000022 /* MeetingTestFakes.swift */; };
+		F68000230000000000000023 /* MeetingPillModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F68001230000000000000023 /* MeetingPillModelTests.swift */; };
+		F68000240000000000000024 /* MeetingHotkeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F68001240000000000000024 /* MeetingHotkeyTests.swift */; };
 		F68000010000000000000001 /* MeetingAudioTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = F68001010000000000000001 /* MeetingAudioTimeline.swift */; };
 		F68000020000000000000002 /* MeetingOutbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = F68001020000000000000002 /* MeetingOutbox.swift */; };
 		F68000030000000000000003 /* MeetingHubAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = F68001030000000000000003 /* MeetingHubAPI.swift */; };
@@ -283,6 +288,11 @@
 		F67000160000000000000006 /* ScreenCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenCapture.swift; sourceTree = "<group>"; };
 		F67000170000000000000007 /* ScreenObserverCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenObserverCoordinator.swift; sourceTree = "<group>"; };
 		F67000180000000000000008 /* ScreenControlAPITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenControlAPITests.swift; sourceTree = "<group>"; };
+		F68001200000000000000020 /* MeetingPill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingPill.swift; sourceTree = "<group>"; };
+		F68001210000000000000021 /* MeetingHotkey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingHotkey.swift; sourceTree = "<group>"; };
+		F68001220000000000000022 /* MeetingTestFakes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingTestFakes.swift; sourceTree = "<group>"; };
+		F68001230000000000000023 /* MeetingPillModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingPillModelTests.swift; sourceTree = "<group>"; };
+		F68001240000000000000024 /* MeetingHotkeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingHotkeyTests.swift; sourceTree = "<group>"; };
 		F68001010000000000000001 /* MeetingAudioTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingAudioTimeline.swift; sourceTree = "<group>"; };
 		F68001020000000000000002 /* MeetingOutbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingOutbox.swift; sourceTree = "<group>"; };
 		F68001030000000000000003 /* MeetingHubAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingHubAPI.swift; sourceTree = "<group>"; };
@@ -507,6 +517,8 @@
 			children = (
 				F67000110000000000000001 /* HeimdalMacObserverApp.swift */,
 				F67000130000000000000003 /* ScreenObserverModels.swift */,
+				F68001200000000000000020 /* MeetingPill.swift */,
+				F68001210000000000000021 /* MeetingHotkey.swift */,
 				F68001010000000000000001 /* MeetingAudioTimeline.swift */,
 				F68001020000000000000002 /* MeetingOutbox.swift */,
 				F68001030000000000000003 /* MeetingHubAPI.swift */,
@@ -526,6 +538,9 @@
 			children = (
 				F67000120000000000000002 /* HeimdalMacObserverSmokeTests.swift */,
 				F67000180000000000000008 /* ScreenControlAPITests.swift */,
+				F68001220000000000000022 /* MeetingTestFakes.swift */,
+				F68001230000000000000023 /* MeetingPillModelTests.swift */,
+				F68001240000000000000024 /* MeetingHotkeyTests.swift */,
 				F68001070000000000000007 /* MeetingAudioSegmenterTests.swift */,
 				F68001080000000000000008 /* MeetingSegmentBufferTests.swift */,
 				F68001090000000000000009 /* MeetingListenerControlTests.swift */,
@@ -995,6 +1010,8 @@
 			files = (
 				F67000010000000000000001 /* HeimdalMacObserverApp.swift in Sources */,
 				F67000030000000000000003 /* ScreenObserverModels.swift in Sources */,
+				F68000200000000000000020 /* MeetingPill.swift in Sources */,
+				F68000210000000000000021 /* MeetingHotkey.swift in Sources */,
 				F68000010000000000000001 /* MeetingAudioTimeline.swift in Sources */,
 				F68000020000000000000002 /* MeetingOutbox.swift in Sources */,
 				F68000030000000000000003 /* MeetingHubAPI.swift in Sources */,
@@ -1014,6 +1031,9 @@
 			files = (
 				F67000020000000000000002 /* HeimdalMacObserverSmokeTests.swift in Sources */,
 				F67000080000000000000008 /* ScreenControlAPITests.swift in Sources */,
+				F68000220000000000000022 /* MeetingTestFakes.swift in Sources */,
+				F68000230000000000000023 /* MeetingPillModelTests.swift in Sources */,
+				F68000240000000000000024 /* MeetingHotkeyTests.swift in Sources */,
 				F68000070000000000000007 /* MeetingAudioSegmenterTests.swift in Sources */,
 				F68000080000000000000008 /* MeetingSegmentBufferTests.swift in Sources */,
 				F68000090000000000000009 /* MeetingListenerControlTests.swift in Sources */,
