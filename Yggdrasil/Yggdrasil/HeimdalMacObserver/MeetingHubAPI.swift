@@ -53,6 +53,7 @@ struct MeetingHubClient: MeetingHubAPI {
     private let baseURL: URL
     private let apiKey: String?
     private let session: URLSession
+    private static let redirectDelegate = MeetingHubRejectRedirects()
 
     init(baseURL: URL, apiKey: String?, session: URLSession = .shared) throws {
         guard let host = baseURL.host, ScreenControlAPI.isPrivateHost(host) else {
@@ -160,7 +161,8 @@ struct MeetingHubClient: MeetingHubAPI {
             request.setValue(contentType, forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
-        let (data, response) = try await session.data(for: request)
+        // Never follow a redirect: audio and commands go to the configured private hub only.
+        let (data, response) = try await session.data(for: request, delegate: Self.redirectDelegate)
         guard let http = response as? HTTPURLResponse else { throw MeetingHubError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {
             let detail = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["detail"] as? [String: Any]
@@ -168,5 +170,18 @@ struct MeetingHubClient: MeetingHubAPI {
             throw MeetingHubError.rejected(status: http.statusCode, code: code)
         }
         return data
+    }
+}
+
+/// Refuses every redirect, so a hub answer can never send meeting audio to another host.
+private final class MeetingHubRejectRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 }
