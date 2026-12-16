@@ -83,32 +83,32 @@ struct SettingsLensView: View {
                         }
                         .disabled(!canEditSettings || isSaving)
                 }
-            }
-            Section("Mimer Companion") {
-                TextField("Local Companion address", text: $companionBaseURL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .accessibilityIdentifier("mimer.settings.companionBaseURL")
-                Text(companionAddressDescription)
-                    .font(YggTheme.Typography.caption)
-                    .foregroundStyle(.secondary)
-                Text(
-                    "This address stays in this device’s app settings; it is not written to the vault. "
-                        + "Read Aloud sends note text only to this local/private Companion."
-                )
-                    .font(YggTheme.Typography.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Section("Vault") {
-                if usesCanvasNavigation {
-                    Button("Browse settings.md") {
-                        isSettingsNotePresented = true
+                Section("Vault") {
+                    if usesCanvasNavigation {
+                        Button("Browse settings.md") {
+                            isSettingsNotePresented = true
+                        }
+                    } else {
+                        NavigationLink("Browse settings.md") {
+                            NoteDetailView(relativePath: HeimdalPaths.settings, fileStore: fileStore)
+                        }
                     }
-                } else {
-                    NavigationLink("Browse settings.md") {
-                        NoteDetailView(relativePath: HeimdalPaths.settings, fileStore: fileStore)
-                    }
+                }
+                Section("Mimer Companion") {
+                    TextField("Local Companion address", text: $companionBaseURL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .accessibilityIdentifier("mimer.settings.companionBaseURL")
+                    Text(companionAddressDescription)
+                        .font(YggTheme.Typography.caption)
+                        .foregroundStyle(.secondary)
+                    Text(
+                        "This address stays in this device’s app settings; it is not written to the vault. "
+                            + "Read Aloud sends note text only to this local/private Companion."
+                    )
+                        .font(YggTheme.Typography.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
             .yggRows()

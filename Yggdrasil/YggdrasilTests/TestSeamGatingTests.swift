@@ -81,6 +81,27 @@ final class TestSeamGatingTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testReadAloudIgnoresItsOwnRouteChangesButStopsWhenTheOutputIsLost() {
+        func stops(_ reason: AVAudioSession.RouteChangeReason, _ category: AVAudioSession.Category) -> Bool {
+            MimerReadAloudModel.routeChangeStopsPlayback(rawReason: reason.rawValue, category: category)
+        }
+        XCTAssertFalse(stops(.categoryChange, .playback), "Playback setup must not interrupt itself.")
+        XCTAssertFalse(stops(.routeConfigurationChange, .playback))
+        XCTAssertTrue(stops(.categoryChange, .record), "Capture took over the session.")
+        XCTAssertTrue(stops(.oldDeviceUnavailable, .playback))
+        XCTAssertTrue(MimerReadAloudModel.routeChangeStopsPlayback(rawReason: nil, category: .playback))
+    }
+
+    @MainActor
+    func testReadAloudRefusesToPlayDuringCapture() {
+        CaptureRecorder.isCaptureActive = true
+        defer { CaptureRecorder.isCaptureActive = false }
+        XCTAssertThrowsError(try CompanionServerAudioPlayer().play(Data(), onFinish: {})) { error in
+            XCTAssertEqual(error as? CompanionAudioPlaybackError, .captureInProgress)
+        }
+    }
+
     func testReadAloudUsesServerAudioOnlyAndStopsOnFailureOrInterruption() async throws {
         let center = NotificationCenter()
         let player = await MainActor.run { RecordingServerAudioPlayer() }

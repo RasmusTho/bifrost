@@ -171,11 +171,32 @@ final class MimerReadAloudModel: ObservableObject {
             AVAudioSession.mediaServicesWereResetNotification
         ]
         interruptionObservers = names.map { name in
-            notificationCenter.addObserver(forName: name, object: session, queue: .main) { [weak self] _ in
+            notificationCenter.addObserver(forName: name, object: session, queue: .main) { [weak self] notification in
+                let isRouteChange = notification.name == AVAudioSession.routeChangeNotification
+                let rawReason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
                 Task { @MainActor in
+                    if isRouteChange, !Self.routeChangeStopsPlayback(
+                        rawReason: rawReason,
+                        category: AVAudioSession.sharedInstance().category
+                    ) { return }
                     self?.handleAudioSessionChange()
                 }
             }
+        }
+    }
+
+    /// Starting playback changes the session category and may reconfigure the route, so those
+    /// notifications must not stop the playback that caused them. Losing the output device, or
+    /// another owner taking the session for a different category, does stop it.
+    static func routeChangeStopsPlayback(rawReason: UInt?, category: AVAudioSession.Category) -> Bool {
+        guard let rawReason, let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason) else { return true }
+        switch reason {
+        case .categoryChange:
+            return category != .playback
+        case .newDeviceAvailable, .override, .wakeFromSleep, .routeConfigurationChange:
+            return false
+        default:
+            return true
         }
     }
 }
@@ -308,21 +329,25 @@ struct MimerReadAloudControls: View {
 }
 
 @MainActor
-private final class CompanionServerAudioPlayer: NSObject,
+final class CompanionServerAudioPlayer: NSObject,
     MimerServerAudioPlaying,
     @preconcurrency AVAudioPlayerDelegate {
     private var audioPlayer: AVAudioPlayer?
     private var onFinish: (() -> Void)?
+    /// The session is shared with Heimdal capture. Only the player that activated it may end it.
+    private var ownsAudioSession = false
 
     func play(_ data: Data, onFinish: @escaping () -> Void) throws {
+        guard !CaptureRecorder.isCaptureActive else { throw CompanionAudioPlaybackError.captureInProgress }
         stop()
+        let player = try AVAudioPlayer(data: data)
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
         try session.setActive(true)
-        let player = try AVAudioPlayer(data: data)
+        ownsAudioSession = true
         player.delegate = self
         guard player.prepareToPlay(), player.play() else {
-            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            releaseAudioSession()
             throw CompanionAudioPlaybackError.couldNotStart
         }
         audioPlayer = player
@@ -333,7 +358,7 @@ private final class CompanionServerAudioPlayer: NSObject,
         let wasPlaying = audioPlayer != nil
         audioPlayer?.stop()
         audioPlayer = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        releaseAudioSession()
         if wasPlaying {
             let finish = onFinish
             onFinish = nil
@@ -344,17 +369,31 @@ private final class CompanionServerAudioPlayer: NSObject,
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         guard let activePlayer = audioPlayer, activePlayer === player else { return }
         audioPlayer = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        releaseAudioSession()
         let finish = onFinish
         onFinish = nil
         finish?()
     }
+
+    private func releaseAudioSession() {
+        guard ownsAudioSession else { return }
+        ownsAudioSession = false
+        // A capture that started during playback has taken the session over.
+        guard !CaptureRecorder.isCaptureActive else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
 }
 
-private enum CompanionAudioPlaybackError: LocalizedError {
+enum CompanionAudioPlaybackError: LocalizedError {
     case couldNotStart
+    case captureInProgress
 
-    var errorDescription: String? { "The server WAV could not be played." }
+    var errorDescription: String? {
+        switch self {
+        case .couldNotStart: "The server WAV could not be played."
+        case .captureInProgress: "A recording is in progress. Stop it before playing audio."
+        }
+    }
 }
 
 #if DEBUG
