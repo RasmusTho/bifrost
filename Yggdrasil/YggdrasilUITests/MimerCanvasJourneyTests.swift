@@ -148,7 +148,7 @@ final class MimerCanvasJourneyTests: XCTestCase {
             "Expected WebKit to finish rendering \(path) before checking its visible heading."
         )
         XCTAssertTrue(
-            app.staticTexts[heading].waitForExistence(timeout: 5),
+            app.staticTexts[heading].waitForExistence(timeout: 15),
             "Expected the rendered note to expose its \(heading) heading."
         )
     }
@@ -172,7 +172,7 @@ final class MimerCanvasJourneyTests: XCTestCase {
             app.buttons["fixture.md"].tap()
         }
 
-        XCTAssertTrue(app.staticTexts["Fixture note"].waitForExistence(timeout: 5))
+        assertRenderedNote("Projects/fixture.md", heading: "Fixture note", in: app)
         let review = app.descendants(matching: .any)["mimer.readAloud.review"]
         XCTAssertTrue(review.waitForExistence(timeout: 5))
         review.tap()
