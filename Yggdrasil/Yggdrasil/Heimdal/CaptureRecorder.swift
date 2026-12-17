@@ -87,6 +87,9 @@ final class CaptureRecorder: ObservableObject {
         reconcileStagingDirectory()
     }
 
+    /// Whether a capture holds the app's shared audio session, so other audio features leave it alone.
+    static var isCaptureActive = false
+
     deinit {
         sessionObservers.forEach(NotificationCenter.default.removeObserver)
     }
@@ -115,6 +118,7 @@ final class CaptureRecorder: ObservableObject {
                 interruptions: 0
             )
             activeCaptureGeneration = generation
+            Self.isCaptureActive = true
             lastError = nil
             needsManualResume = false
             _ = sessionModel.transition(to: .recording)
@@ -395,6 +399,7 @@ private extension CaptureRecorder {
     }
 
     func clearActiveCapture() {
+        if activeCapture != nil { Self.isCaptureActive = false }
         activeCapture = nil
         activeCaptureGeneration = nil
         finalizationGeneration = nil
