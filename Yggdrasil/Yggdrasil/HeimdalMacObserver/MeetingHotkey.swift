@@ -10,7 +10,7 @@ enum MeetingHotkeyAction: Equatable {
     static func on(_ phase: MeetingListenerPhase) -> MeetingHotkeyAction {
         switch phase {
         case .idle, .needsNotice, .failed: .start
-        case .recording, .paused: .stop
+        case .recording, .recovering, .paused: .stop
         case .finishing: .none
         }
     }
