@@ -131,6 +131,11 @@ private struct EntityReviewDocumentValidator {
             number = Double(intValue)
         case .double(let doubleValue):
             number = doubleValue
+        case .plain(let text):
+            guard let parsed = Double(text) else {
+                throw validationError("\(path) must be numeric when present")
+            }
+            number = parsed
         default:
             throw validationError("\(path) must be numeric when present")
         }
