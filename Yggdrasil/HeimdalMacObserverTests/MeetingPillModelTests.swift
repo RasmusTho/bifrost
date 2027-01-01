@@ -24,6 +24,15 @@ final class MeetingPillModelTests: XCTestCase {
             phase: .recording, startedAt: 0, now: 1, pendingItems: 3, hubProblem: "offline"
         )
         XCTAssertEqual(offline.status, .recording)
+        let recovering = MeetingPillModel.make(
+            phase: .recovering, startedAt: 0, now: 1, pendingItems: 0, hubProblem: nil
+        )
+        XCTAssertTrue(recovering.visible)
+        XCTAssertEqual(recovering.status, .recovering, "a stopped microphone never reads as recording")
+        XCTAssertTrue(recovering.canStop)
+        XCTAssertTrue(MeetingPillModel.make(
+            phase: .recording, startedAt: 0, now: 1, pendingItems: 0, hubProblem: nil, captureProblem: "mic only"
+        ).microphoneOnly)
         XCTAssertTrue(offline.buffering && offline.canPause)
         let pausedOffline = MeetingPillModel.make(
             phase: .paused, startedAt: 0, now: 1, pendingItems: 3, hubProblem: "offline"

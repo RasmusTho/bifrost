@@ -45,7 +45,7 @@ struct TeamsAutoStartPolicy {
     mutating func decide(
         signal: TeamsMeetingSignal, phase: MeetingListenerPhase, enabled: Bool, now: Double
     ) -> Decision {
-        let capturing = phase == .recording || phase == .paused
+        let capturing = phase.isCapturing || phase == .paused
         defer { wasCapturing = capturing }
 
         followMicrophone(signal, now: now)

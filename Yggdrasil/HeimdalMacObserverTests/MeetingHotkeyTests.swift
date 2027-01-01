@@ -9,6 +9,7 @@ final class MeetingHotkeyTests: XCTestCase {
         XCTAssertEqual(MeetingHotkeyAction.on(.needsNotice), .start)
         XCTAssertEqual(MeetingHotkeyAction.on(.recording), .stop)
         XCTAssertEqual(MeetingHotkeyAction.on(.paused), .stop)
+        XCTAssertEqual(MeetingHotkeyAction.on(.recovering), .stop)
         XCTAssertEqual(MeetingHotkeyAction.on(.finishing), .none)
     }
 

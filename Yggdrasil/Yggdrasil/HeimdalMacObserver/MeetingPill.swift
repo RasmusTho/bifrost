@@ -6,6 +6,8 @@ import SwiftUI
 struct MeetingPillModel: Equatable {
     enum Status: Equatable {
         case recording
+        /// The microphone is being started again.
+        case recovering
         case paused
     }
 
@@ -13,6 +15,8 @@ struct MeetingPillModel: Equatable {
     let status: Status?
     /// The hub is not taking audio right now: it is kept on this Mac until it does.
     let buffering: Bool
+    /// The other participants' audio is missing right now.
+    var microphoneOnly = false
     let elapsed: String
     let canPause: Bool
     let canResume: Bool
@@ -29,14 +33,16 @@ struct MeetingPillModel: Equatable {
         startedAt: Double?,
         now: Double,
         pendingItems: Int,
-        hubProblem: String?
+        hubProblem: String?,
+        captureProblem: String? = nil
     ) -> MeetingPillModel {
-        let recording = phase == .recording
+        let recording = phase.isCapturing
         guard recording || phase == .paused else { return .hidden }
         return MeetingPillModel(
             visible: true,
-            status: recording ? .recording : .paused,
+            status: phase == .recovering ? .recovering : recording ? .recording : .paused,
             buffering: hubProblem != nil && pendingItems > 0,
+            microphoneOnly: recording && captureProblem != nil,
             elapsed: formatElapsed(startedAt.map { max(0, now - $0) } ?? 0),
             canPause: recording,
             canResume: !recording,
@@ -81,7 +87,7 @@ final class MeetingPillController {
     }
 
     private func update(for phase: MeetingListenerPhase) {
-        if phase == .recording || phase == .paused {
+        if phase.isCapturing || phase == .paused {
             let panel = self.panel ?? makePanel()
             self.panel = panel
             panel.orderFrontRegardless()
@@ -126,7 +132,8 @@ struct MeetingPillView: View {
                 startedAt: listener.startedAt,
                 now: listener.now(),
                 pendingItems: listener.pendingItems,
-                hubProblem: listener.lastHubProblem
+                hubProblem: listener.lastHubProblem,
+                captureProblem: listener.captureProblem
             )
             HStack(spacing: 10) {
                 Circle().fill(color(model)).frame(width: 10, height: 10)
@@ -156,12 +163,15 @@ struct MeetingPillView: View {
     }
 
     private func label(_ model: MeetingPillModel) -> String {
+        if model.status == .recovering { return "Reconnecting microphone…" }
         let state = model.status == .recording ? "Recording" : "Paused"
+        if model.microphoneOnly { return "\(state) · mic only" }
         return model.buffering ? "\(state) · saved on this Mac" : state
     }
 
     private func color(_ model: MeetingPillModel) -> Color {
+        if model.status == .recovering { return .orange }
         guard model.status == .recording else { return .secondary }
-        return model.buffering ? .orange : .red
+        return model.buffering || model.microphoneOnly ? .orange : .red
     }
 }

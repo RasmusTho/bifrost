@@ -28,7 +28,9 @@ final class AcceptingMeetingHub: MeetingHubAPI {
 final class SilentMeetingSource: MeetingAudioSource, @unchecked Sendable {
     private(set) var running = false
 
-    func start(_ handler: @escaping MeetingAudioHandler) throws { running = true }
+    func start(_ handler: @escaping MeetingAudioHandler, onEvent: @escaping @Sendable (MeetingAudioEvent) -> Void)
+        throws { running = true }
+    func restart() throws {}
     func stop() { running = false }
 }
 

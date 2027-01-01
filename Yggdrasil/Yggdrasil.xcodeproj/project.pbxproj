@@ -128,6 +128,7 @@
 		F68000230000000000000023 /* MeetingPillModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F68001230000000000000023 /* MeetingPillModelTests.swift */; };
 		F68000240000000000000024 /* MeetingHotkeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F68001240000000000000024 /* MeetingHotkeyTests.swift */; };
 		F68000400000000000000040 /* MeetingHubRedirectTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F68001400000000000000040 /* MeetingHubRedirectTests.swift */; };
+		F68000410000000000000041 /* MeetingHubClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F68001410000000000000041 /* MeetingHubClientTests.swift */; };
 		F69000990000000000000099 /* MeetingHubAddressTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F69001990000000000000099 /* MeetingHubAddressTests.swift */; };
 		F68000010000000000000001 /* MeetingAudioTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = F68001010000000000000001 /* MeetingAudioTimeline.swift */; };
 		F68000020000000000000002 /* MeetingOutbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = F68001020000000000000002 /* MeetingOutbox.swift */; };
@@ -306,6 +307,7 @@
 		F68001230000000000000023 /* MeetingPillModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingPillModelTests.swift; sourceTree = "<group>"; };
 		F68001240000000000000024 /* MeetingHotkeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingHotkeyTests.swift; sourceTree = "<group>"; };
 		F68001400000000000000040 /* MeetingHubRedirectTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingHubRedirectTests.swift; sourceTree = "<group>"; };
+		F68001410000000000000041 /* MeetingHubClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingHubClientTests.swift; sourceTree = "<group>"; };
 		F69001990000000000000099 /* MeetingHubAddressTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingHubAddressTests.swift; sourceTree = "<group>"; };
 		F68001010000000000000001 /* MeetingAudioTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingAudioTimeline.swift; sourceTree = "<group>"; };
 		F68001020000000000000002 /* MeetingOutbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingOutbox.swift; sourceTree = "<group>"; };
@@ -561,6 +563,7 @@
 				F68001230000000000000023 /* MeetingPillModelTests.swift */,
 				F68001240000000000000024 /* MeetingHotkeyTests.swift */,
 				F68001400000000000000040 /* MeetingHubRedirectTests.swift */,
+				F68001410000000000000041 /* MeetingHubClientTests.swift */,
 				F69001990000000000000099 /* MeetingHubAddressTests.swift */,
 				F68001070000000000000007 /* MeetingAudioSegmenterTests.swift */,
 				F68001080000000000000008 /* MeetingSegmentBufferTests.swift */,
@@ -1061,6 +1064,7 @@
 				F68000230000000000000023 /* MeetingPillModelTests.swift in Sources */,
 				F68000240000000000000024 /* MeetingHotkeyTests.swift in Sources */,
 				F68000400000000000000040 /* MeetingHubRedirectTests.swift in Sources */,
+				F68000410000000000000041 /* MeetingHubClientTests.swift in Sources */,
 				F69000990000000000000099 /* MeetingHubAddressTests.swift in Sources */,
 				F68000070000000000000007 /* MeetingAudioSegmenterTests.swift in Sources */,
 				F68000080000000000000008 /* MeetingSegmentBufferTests.swift in Sources */,

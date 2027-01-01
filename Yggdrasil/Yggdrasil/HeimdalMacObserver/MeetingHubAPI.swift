@@ -15,10 +15,18 @@ struct MeetingNotice: Equatable {
 enum MeetingHubOutcome: Equatable {
     /// Taken (or already taken): the item leaves the queue.
     case acknowledged
-    /// The meeting stopped and the hub saved its transcript: its kept audio can go.
+    /// The meeting stopped and the hub saved its complete transcript: its kept audio can go.
     case finalized
-    /// The hub will never take it (the meeting is not recording, or the item is malformed).
+    /// The hub saved the transcript but audio is missing from it: the audio here is the only copy.
+    case finalizedIncomplete(missing: Int)
+    /// The meeting is not recording on the hub, so it takes nothing more for it.
     case refused(code: String)
+    /// The hub will never take this item (malformed, too large, or its place has passed); the
+    /// meeting itself may go on.
+    case rejected(code: String)
+    /// The hub turned the request away for a reason outside the item (credentials, network, address).
+    /// It may pass, but it must not block the queue forever.
+    case denied(code: String)
     /// Try again later (offline, timeout, server error); keep the item.
     case retry(String)
 }
@@ -130,16 +138,44 @@ struct MeetingHubClient: MeetingHubAPI {
                 // The last segment number lets the hub report audio lost just before stop as missing.
                 var body: [String: Any] = ["device_id": deviceID]
                 if let last = item.seq { body["last_seq"] = last }
-                let data = try await request("POST", "\(base)/stop", json: body)
-                let capture = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["capture"]
-                    as? [String: Any]
-                if let finalization = capture?["finalization"], !(finalization is NSNull) { return .finalized }
+                // The hub finishes transcribing before it answers a stop.
+                let data = try await request("POST", "\(base)/stop", json: body, timeout: 120)
+                return Self.stopOutcome(data)
             }
             return .acknowledged
-        } catch let MeetingHubError.rejected(status, code) where status == 409 || status == 422 {
-            return .refused(code: code)
+        } catch let error as MeetingHubError {
+            guard case let .rejected(status, code) = error else { return .retry(error.localizedDescription) }
+            return Self.outcome(status: status, code: code) ?? .retry(error.localizedDescription)
         } catch {
             return .retry(error.localizedDescription)
+        }
+    }
+
+    /// Only a receipt that says `complete` releases the audio on this Mac; anything else keeps it.
+    private static func stopOutcome(_ data: Data) -> MeetingHubOutcome {
+        let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let capture = body?["capture"] as? [String: Any]
+        guard let finalization = capture?["finalization"] as? [String: Any] else { return .acknowledged }
+        let receipt = finalization["receipt"] as? [String: Any]
+        let missing = (receipt?["missing_seqs"] as? [Any])?.count ?? 0
+        return receipt?["completeness"] as? String == "complete" && missing == 0
+            ? .finalized : .finalizedIncomplete(missing: missing)
+    }
+
+    /// What an HTTP error means for the item, or nil when it should simply be sent again.
+    private static func outcome(status: Int, code: String) -> MeetingHubOutcome? {
+        switch status {
+        case 409:
+            // The hub is still finishing this meeting: the same stop succeeds a little later.
+            return code == "meeting_still_processing" ? nil : .refused(code: code)
+        case 408, 425, 429:
+            return nil
+        case 401, 403, 404, 407:
+            return .denied(code: code)
+        case 400..<500:
+            return .rejected(code: code)
+        default:
+            return nil
         }
     }
 
@@ -149,7 +185,8 @@ struct MeetingHubClient: MeetingHubAPI {
         query: [String: String] = [:],
         json: [String: Any]? = nil,
         body: Data? = nil,
-        contentType: String? = nil
+        contentType: String? = nil,
+        timeout: TimeInterval = 30
     ) async throws -> Data {
         guard var components = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)
         else { throw ScreenControlAPI.APIError.invalidHubAddress }
@@ -157,7 +194,7 @@ struct MeetingHubClient: MeetingHubAPI {
         guard let url = components.url else { throw ScreenControlAPI.APIError.invalidHubAddress }
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.timeoutInterval = 30
+        request.timeoutInterval = timeout
         if let apiKey, !apiKey.isEmpty { request.setValue(apiKey, forHTTPHeaderField: "X-API-Key") }
         if let json {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

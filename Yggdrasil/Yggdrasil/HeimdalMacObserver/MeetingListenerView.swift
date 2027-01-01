@@ -90,7 +90,7 @@ private struct MeetingListenerControls: View {
             }
             HStack {
                 switch listener.phase {
-                case .recording:
+                case .recording, .recovering:
                     Button("Pause") { listener.pause() }
                     Button("Stop") { listener.stop() }
                 case .paused:
@@ -110,16 +110,37 @@ private struct MeetingListenerControls: View {
             if listener.pendingItems > 0 {
                 Text("\(listener.pendingItems) items waiting for the hub.").foregroundStyle(.secondary)
             }
-            if !listener.keptMeetings.isEmpty {
-                Text(
-                    "Audio of \(listener.keptMeetings.count) meeting(s) is kept on this Mac "
-                        + "until the hub saves the transcript."
-                )
-                    .foregroundStyle(.secondary)
+            if let problem = listener.captureProblem {
+                Text(problem).foregroundStyle(.orange)
             }
+            keptSection
             if let problem = listener.lastHubProblem {
                 Text(problem).foregroundStyle(.orange)
             }
+        }
+    }
+
+    /// Audio that is only on this Mac, and what became of audio that could not be kept or read.
+    @ViewBuilder private var keptSection: some View {
+        if !listener.keptMeetings.isEmpty {
+            let size = ByteCountFormatter.string(fromByteCount: Int64(listener.keptBytes), countStyle: .file)
+            Text(
+                "Audio of \(listener.keptMeetings.count) meeting(s) (\(size)) is kept on this Mac "
+                    + "until the hub saves the whole transcript."
+            )
+                .foregroundStyle(.secondary)
+        }
+        if !listener.incompleteMeetings.isEmpty {
+            Text("The transcript of \(listener.incompleteMeetings.count) of them was saved without all audio.")
+                .foregroundStyle(.orange)
+        }
+        if listener.droppedMeetings > 0 {
+            Text("The oldest kept audio (\(listener.droppedMeetings) meeting(s)) was removed to make room.")
+                .foregroundStyle(.orange)
+        }
+        if listener.unreadableItems > 0 {
+            Text("\(listener.unreadableItems) buffered item(s) could not be read and were set aside.")
+                .foregroundStyle(.orange)
         }
     }
 
@@ -146,6 +167,7 @@ private struct MeetingListenerControls: View {
         case .idle: "No meeting running."
         case .needsNotice: "Acknowledge the participant notice to start."
         case .recording: "Recording the microphone and meeting audio."
+        case .recovering: "The microphone stopped. Starting it again…"
         case .paused: "Paused. Nothing is recorded."
         case .finishing: "Stopped. Sending the rest to the hub…"
         case let .failed(reason): "Not recording: \(reason)"
