@@ -84,8 +84,8 @@ public enum YAMLCodec {
                 }
                 items.append(map)
             } else {
-                items.append(try parseScalar(after))
                 index += 1
+                items.append(try parseScalar(continuation(of: after, lines, &index, indent: indent)))
             }
         }
         return .array(items)
@@ -108,15 +108,32 @@ public enum YAMLCodec {
                 if index < lines.count, lines[index].indent > indent {
                     let (value, _) = try parseBlock(lines, &index, indent: lines[index].indent)
                     map[key] = value
+                } else if index < lines.count, lines[index].indent == indent,
+                          isSequenceMarker(lines[index].content) {
+                    // Python's `yaml.safe_dump` does not indent a list under its key.
+                    map[key] = try parseSequence(lines, &index, indent: indent)
                 } else {
                     map[key] = .null
                 }
             } else {
-                map[key] = try parseScalar(rest)
                 index += 1
+                map[key] = try parseScalar(continuation(of: rest, lines, &index, indent: indent))
             }
         }
         return .map(map)
+    }
+
+    /// A scalar together with the more deeply indented lines that Python folds a long one onto.
+    private static func continuation(
+        of scalar: String, _ lines: [Line], _ index: inout Int, indent: Int
+    ) -> String {
+        let isBlockScalar = scalar.hasPrefix("|") || scalar.hasPrefix(">")
+        var text = scalar
+        while !isBlockScalar, index < lines.count, lines[index].indent > indent {
+            text += "\n " + lines[index].content
+            index += 1
+        }
+        return text
     }
 
     private static func isMapEntry(_ text: String) -> Bool {
@@ -170,7 +187,12 @@ public enum YAMLCodec {
             return .string(unquote(text))
         }
         if let numericValue = parseNumericScalar(text) { return numericValue }
-        return .string(text)
+        // A scalar YAML reads differently from its spelling (an inline comment, say) stays a
+        // string, so the semantic comparison refuses the document instead of rewriting it.
+        guard let scalar = resolvedScalar(text) else { return .string(text) }
+        if text.contains("\n") { return .string(scalar.text) }
+        guard scalar.text == text else { return .string(text) }
+        return scalar.isString ? .string(text) : .plain(text)
     }
 
     private static func parseFlowMapping(_ text: String) throws -> YAMLValue {
@@ -203,7 +225,8 @@ public enum YAMLCodec {
         // client does not own.
         guard !hasLeadingZeroInteger(text) else { return nil }
         if let intValue = Int(text) { return .int(intValue) }
-        if let node = try? Yams.compose(yaml: text),
+        // Python reads `1e3` as text, so a number without a decimal point keeps its spelling.
+        if text.contains("."), let node = try? Yams.compose(yaml: text),
            node.tag.rawValue == Tag.Name.float.rawValue,
            let doubleValue = node.float {
             return .double(doubleValue)
@@ -243,43 +266,12 @@ public enum YAMLCodec {
         return parts
     }
 
+    /// Decodes a quoted scalar: YAML escapes, doubled apostrophes and folded lines.
     private static func unquote(_ text: String) -> String {
-        guard text.count >= 2 else { return text }
-        if text.hasPrefix("\"") && text.hasSuffix("\"") {
-            return unescapeDoubleQuoted(String(text.dropFirst().dropLast()))
+        guard text.count >= 2, let quote = text.first, quote == "\"" || quote == "'", text.last == quote else {
+            return text
         }
-        if text.hasPrefix("'") && text.hasSuffix("'") {
-            return String(text.dropFirst().dropLast())
-        }
-        return text
-    }
-
-    /// Decodes the small set of backslash escapes `dumpString` emits, one
-    /// character at a time (not via chained global replacements, which would
-    /// misparse an escaped backslash immediately followed by a literal 'n').
-    private static func unescapeDoubleQuoted(_ text: String) -> String {
-        var result = ""
-        var iterator = text.makeIterator()
-        while let char = iterator.next() {
-            guard char == "\\" else {
-                result.append(char)
-                continue
-            }
-            guard let next = iterator.next() else {
-                result.append(char)
-                break
-            }
-            switch next {
-            case "n": result.append("\n")
-            case "r": result.append("\r")
-            case "\"": result.append("\"")
-            case "\\": result.append("\\")
-            default:
-                result.append(char)
-                result.append(next)
-            }
-        }
-        return result
+        return resolvedScalar(text)?.text ?? text
     }
 }
 

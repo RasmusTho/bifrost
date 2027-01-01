@@ -97,17 +97,24 @@ private struct EntityReviewDocumentValidator {
     }
 
     private func requiredString(_ value: YAMLValue?, at path: String) throws -> String {
-        guard case .string(let string)? = value,
+        guard let string = scalarText(value),
               !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw validationError("\(path) must be a non-empty string")
         }
         return string
     }
 
+    private func scalarText(_ value: YAMLValue?) -> String? {
+        switch value {
+        case .string(let text)?, .plain(let text)?: return text
+        default: return nil
+        }
+    }
+
     private func validateOptionalString(_ value: YAMLValue?, at path: String) throws {
         guard let value else { return }
         switch value {
-        case .null, .string:
+        case .null, .string, .plain:
             return
         default:
             throw validationError("\(path) must be a string when present")

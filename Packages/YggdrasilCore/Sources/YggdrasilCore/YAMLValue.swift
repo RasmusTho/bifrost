@@ -10,6 +10,9 @@ public indirect enum YAMLValue: Equatable {
     case int(Int)
     case double(Double)
     case string(String)
+    /// An unquoted scalar that YAML gives a type this model does not represent,
+    /// such as a timestamp. It reads as text and is written back unchanged.
+    case plain(String)
     case array([YAMLValue])
     case map(YAMLMap)
 }
@@ -59,7 +62,7 @@ public struct YAMLMap: Equatable {
 public extension YAMLValue {
     var stringValue: String? {
         switch self {
-        case .string(let value): return value
+        case .string(let value), .plain(let value): return value
         case .int(let value): return String(value)
         case .double(let value): return String(value)
         case .bool(let value): return value ? "true" : "false"
@@ -76,6 +79,7 @@ public extension YAMLValue {
         switch self {
         case .double(let value): return value
         case .int(let value): return Double(value)
+        case .plain(let value): return Double(value)
         default: return nil
         }
     }

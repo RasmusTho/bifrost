@@ -56,7 +56,7 @@ public struct FrontmatterDocument: Equatable {
     public mutating func applyBifrostProvenance(writtenAt: String) {
         let provenance = YAMLMap([
             ("author", .string("bifrost-ios")),
-            ("written_at", .string(writtenAt)),
+            ("written_at", .plain(writtenAt)),
             ("origin", .string("direct-fs"))
         ])
         frontmatter["agent_provenance"] = .map(provenance)
