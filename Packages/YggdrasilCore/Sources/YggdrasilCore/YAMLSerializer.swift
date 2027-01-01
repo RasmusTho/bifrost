@@ -1,4 +1,5 @@
 import Foundation
+import Yams
 
 /// Serialization half of `YAMLCodec`, split into its own file/extension so
 /// the parsing and serialization bodies are each independently reasonably
@@ -90,11 +91,9 @@ extension YAMLCodec {
         case .bool(let flag): return flag ? "true" : "false"
         case .int(let intValue): return String(intValue)
         case .double(let doubleValue):
-            if doubleValue.isNaN { return ".nan" }
-            if doubleValue == .infinity { return ".inf" }
-            if doubleValue == -.infinity { return "-.inf" }
-            return String(doubleValue)
+            return dumpDouble(doubleValue)
         case .string(let stringValue): return dumpString(stringValue)
+        case .plain(let text): return text
         case .array(let items):
             return "[" + items.map { dumpScalar($0) }.joined(separator: ", ") + "]"
         case .map(let nested):
@@ -102,16 +101,23 @@ extension YAMLCodec {
         }
     }
 
+    private static func dumpDouble(_ value: Double) -> String {
+        if value.isNaN { return ".nan" }
+        if value.isInfinite { return value > 0 ? ".inf" : "-.inf" }
+        // `1e-05` is a number to Swift but text to Python; `1.0e-05` is a number to both.
+        let text = String(value)
+        guard let exponent = text.firstIndex(of: "e"), !text.contains(".") else { return text }
+        return text[..<exponent] + ".0" + text[exponent...]
+    }
+
     private static func dumpString(_ text: String) -> String {
         guard let firstCharacter = text.first else { return "\"\"" }
-        let containsNewline = text.contains("\n") || text.contains("\r")
-        let needsQuoting = containsNewline || text.hasPrefix(" ") || text.hasSuffix(" ")
+        let hasControlCharacter = text.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+        let needsQuoting = hasControlCharacter || text.hasPrefix(" ") || text.hasSuffix(" ")
             || text.contains(": ") || text.hasSuffix(":")
             || text.contains("#")
             || "-?:[]{}#&*!|>'\"%@`".contains(firstCharacter)
-            || text == "true" || text == "false" || text == "null" || text == "~"
-            || (Int(text) != nil && !hasLeadingZeroInteger(text))
-            || (Double(text) != nil && !hasLeadingZeroInteger(text))
+            || !isPlainString(text)
         guard needsQuoting else { return text }
         // Double-quoted scalars must stay single-line for this codec's parser, so embedded
         // newlines are escaped as literal "\n"/"\r" rather than left as raw line breaks.
@@ -119,11 +125,18 @@ extension YAMLCodec {
             .replacingOccurrences(of: "\"", with: "\\\"")
             .replacingOccurrences(of: "\r", with: "\\r")
             .replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: "\t", with: "\\t")
         return "\"\(escaped)\""
     }
 
-    private static func hasLeadingZeroInteger(_ text: String) -> Bool {
-        guard text.count > 1, text.first == "0" else { return false }
-        return text.dropFirst().allSatisfy(\.isNumber)
+    /// Whether YAML reads `text` as a string when it is written without quotes.
+    static func isPlainString(_ text: String) -> Bool {
+        guard let scalar = resolvedScalar(text) else { return false }
+        return scalar.isString && scalar.text == text
+    }
+
+    static func resolvedScalar(_ text: String) -> (text: String, isString: Bool)? {
+        guard let node = try? Yams.compose(yaml: text), case .scalar(let scalar) = node else { return nil }
+        return (scalar.string, node.tag.rawValue == Tag.Name.str.rawValue)
     }
 }
